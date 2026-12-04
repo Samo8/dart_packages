@@ -1,49 +1,93 @@
 # drift_query_doctor
 
-Finds [drift](https://pub.dev/packages/drift) queries that scan whole tables, sort without an index or make sqlite build a throwaway index, in debug builds and tests, before real data makes them slow.
+Finds [drift](https://pub.dev/packages/drift) queries that scan whole tables, sort without an index or make sqlite build a throwaway index, before real data makes them slow. It also maps your schema as a diagram.
 
-It runs `EXPLAIN QUERY PLAN` once for each distinct SQL statement and reports:
+Use it by hand while you develop, as a gate in CI, or from an AI coding agent. Every output is plain text: Markdown, Mermaid or JSON.
 
-| Issue | Plan row | Usual fix |
+| Issue | sqlite plan row | Usual fix |
 |---|---|---|
 | `fullScan` | `SCAN items` | An index on the filtered or joined column |
 | `tempBTree` | `USE TEMP B-TREE FOR ORDER BY` | An index that matches the `ORDER BY` / `GROUP BY` |
 | `automaticIndex` | `SEARCH tags USING AUTOMATIC COVERING INDEX (label=?)` | The index sqlite built, made permanent |
 
-Pure Dart: works with drift 2.34 and later, in Flutter apps, CLI tools and tests.
+## How it works
 
-## Pick a setup
+There's no AI and no guessing. The package asks sqlite itself:
 
-| You want | Dependency | Use |
+1. It plugs into drift's `QueryInterceptor`, so it sees the exact SQL drift sends at runtime, including query-builder joins, `customSelect` and stream queries.
+2. Before each new statement runs, it calls `EXPLAIN QUERY PLAN` with the same SQL and arguments, once per distinct statement.
+3. It turns sqlite's plan into issues, finds the line of your code that ran the query, and suggests indexes.
+4. The schema is read from the live database with `PRAGMA table_info`, `index_list` and `foreign_key_list`.
+
+An agent reading your Dart code can't see what SQL drift generates or what sqlite's planner decides. This package records both during a real run, the same way every time, and leaves files that people, pipelines and agents can read.
+
+## What runs where
+
+| Job | Needs | Tool |
 |---|---|---|
-| Tests that fail on a full scan, a report of every issue a test run hits | `dev_dependencies` | `expectNoFullScans`, `QueryReportCollector` in a test helper, `dart run drift_query_doctor:report` |
-| Warnings in the running app while you develop | `dependencies` | `withQueryDoctor()` where the app opens its database |
+| Watch queries while you use the app | A debug build of the app | `withQueryDoctor()` |
+| Fail a test on a slow query | Your tests | `expectNoFullScans()` |
+| Record every issue in a test run | Your tests | `QueryReportCollector` |
+| Merge, gate CI, write a report | Only the recorded files | `drift_query_doctor report` |
+| Draw the schema | Only a `.sqlite` file | `drift_query_doctor schema` |
+| Check one statement, try an index | Only a `.sqlite` file | `drift_query_doctor explain` |
 
-`dev_dependencies` are only visible to `test/` and tools, never to `lib/`. To call `withQueryDoctor` from app code, add a normal dependency. It costs nothing in release: with asserts off, which is the case in release and profile builds, `withQueryDoctor` returns the executor unchanged.
+Checking queries needs your code to run, because drift builds its SQL at runtime. Everything after that works on files, without building the app.
 
-### Tests and tools only
+## Install
+
+| You want | Add it to |
+|---|---|
+| Tests, CI and the command line | `dev_dependencies` |
+| Warnings in the running app | `dependencies` |
+
+`dev_dependencies` are visible to `test/`, `tool/` and the command line, never to `lib/`. To call `withQueryDoctor` from app code, add it as a normal dependency. It costs nothing in release: with asserts off, as in release and profile builds, `withQueryDoctor` returns the executor unchanged.
 
 ```yaml
 dev_dependencies:
   drift_query_doctor: ^0.0.1
 ```
 
-Fail a test on a full scan:
+## By hand
+
+### Watch queries in a debug build
 
 ```dart
 import 'package:drift_query_doctor/drift_query_doctor.dart';
 
+MyDatabase(
+  NativeDatabase.createInBackground(file).withQueryDoctor(
+    const QueryDoctorOptions(callSitePackage: 'my_app'),
+  ),
+);
+```
+
+Every distinct `SELECT`, `UPDATE` and `DELETE` is checked once, including those in transactions and stream queries. Issues are printed:
+
+```text
+[drift_query_doctor] fullScan on items, tempBTree
+  SQL: SELECT * FROM "items" ORDER BY "title" ASC
+  Plan:
+    SCAN items
+    USE TEMP B-TREE FOR ORDER BY
+  At: ItemsRepository.sorted (package:my_app/items_repository.dart 42:7)
+```
+
+### Fail a test on a slow query
+
+```dart
 test('quick recipes use an index', () async {
   await expectNoFullScans(db, () => db.quickRecipes().get());
 });
 ```
 
-`expectNoFullScans` uses drift's `runWithInterceptor`, so the database needs no setup. It throws a `QueryDoctorFailure` that lists each statement, its plan and the line that ran it. Use `allowTables: {'statuses'}` for small lookup tables and `checks:` to narrow which issues fail.
+`expectNoFullScans` uses drift's `runWithInterceptor`, so the database needs no setup. It throws a `QueryDoctorFailure` listing each statement, its plan and the line that ran it.
 
-Collect every issue across a whole test run. Each test file runs in its own isolate, so the collector writes one file per isolate into a shared directory:
+### Record a whole test run
+
+Each test file runs in its own isolate, so the collector writes one file per isolate into a shared directory. Put it in the helper that opens your test database:
 
 ```dart
-// test/helpers/database.dart
 import 'package:drift_query_doctor/collector.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
 
@@ -60,86 +104,178 @@ Future<AppDb> openTestDb() async {
 }
 ```
 
-Then merge the results:
-
 ```sh
 rm -rf build/query_doctor
-flutter test   # or dart test
-dart run drift_query_doctor:report build/query_doctor --out QUERY_DOCTOR.md
+flutter test                      # or: dart test
+dart run drift_query_doctor report build/query_doctor -o QUERY_DOCTOR.md
 ```
 
-`--out` writes JSON when the file ends in `.json`, otherwise Markdown. Statements are merged by SQL, so a query that 50 tests run shows up once.
+`QUERY_DOCTOR.md` holds a Mermaid diagram of the schema, the issues grouped by table and suggested `CREATE INDEX` statements. Statements are merged by SQL, so a query that 50 tests run shows up once.
 
-### In the app, debug builds only
+### Look at a database from a device
+
+```sh
+adb exec-out run-as com.example.app cat databases/app.sqlite > app.sqlite
+dart run drift_query_doctor schema app.sqlite -f markdown -o SCHEMA.md
+dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created'
+```
+
+The Mermaid diagram is drawn by GitHub and by the VS Code Markdown preview. Tables that join by convention, without a foreign key, can be connected with `--link steps.recipe_id=recipes.id`. They are drawn as dashed lines.
+
+## In CI
+
+The `report` command gates a pipeline. With `--fail` it exits with code 1 when there are issues. A baseline file lets an existing app turn the gate on today and fail only on new issues:
+
+```sh
+# Once, to accept today's issues. Commit the file.
+dart run drift_query_doctor report build/query_doctor \
+  --baseline query_doctor_baseline.json --update-baseline
+```
 
 ```yaml
-dependencies:
-  drift_query_doctor: ^0.0.1
+# .github/workflows/test.yaml
+- run: flutter test
+- run: >
+    dart run drift_query_doctor report build/query_doctor
+    --baseline query_doctor_baseline.json --fail
+    --out build/QUERY_DOCTOR.md
+- if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: query-doctor
+    path: build/QUERY_DOCTOR.md
 ```
 
-```dart
-MyDatabase(
-  NativeDatabase.createInBackground(file).withQueryDoctor(
-    const QueryDoctorOptions(callSitePackage: 'my_app'),
-  ),
-);
+| Want | Pass |
+|---|---|
+| Report only, never fail | nothing (the default) |
+| Fail on any issue | `--fail` |
+| Fail only on new issues | `--fail --baseline FILE` |
+| Fail only on full scans | `--fail --checks fullScan` |
+| Ignore small lookup tables | `--allow-tables statuses --allow-tables countries` |
+
+A missing report directory exits with code 66 instead of passing quietly, so a collector that never ran gets noticed.
+
+When an issue is fixed, it simply disappears. When a change makes a new one acceptable, run `--update-baseline` again and commit the diff, so reviewers can see it.
+
+## For AI agents
+
+Every command has `--format json` (or `-f json`), writes data to stdout and diagnostics to stderr, and uses documented exit codes. A typical loop:
+
+```sh
+flutter test
+dart run drift_query_doctor report build/query_doctor -f json > report.json
+# read summary, newIssues and suggestedIndexes; add an index in a migration
+dart run drift_query_doctor explain app.sqlite "<sql from the report>" -f json --fail
 ```
 
-Every distinct `SELECT`, `UPDATE` and `DELETE` is checked once, including those in transactions, stream queries and `customSelect`. Issues are printed:
+`report -f json` returns:
+
+```json
+{
+  "version": 1,
+  "summary": {
+    "newStatements": 1,
+    "knownStatements": 0,
+    "newIssuesByKind": {"fullScan": 1, "tempBTree": 1, "automaticIndex": 0},
+    "tablesWithNewIssues": ["steps"],
+    "suggestedIndexes": 1,
+    "tables": 13
+  },
+  "newIssues": [
+    {
+      "sql": "SELECT * FROM \"steps\" WHERE \"recipe_id\" = ? ORDER BY \"created_at\";",
+      "callSite": "StepsDao.forRecipe (package:my_app/steps_dao.dart 31:5)",
+      "issues": [
+        {"kind": "fullScan", "table": "steps", "detail": "SCAN steps"},
+        {"kind": "tempBTree", "table": null, "detail": "USE TEMP B-TREE FOR ORDER BY"}
+      ],
+      "plan": [{"id": 2, "parent": 0, "detail": "SCAN steps"}, "..."]
+    }
+  ],
+  "knownIssues": [],
+  "suggestedIndexes": [
+    {
+      "table": "steps",
+      "columns": ["recipe_id", "created_at"],
+      "candidate": true,
+      "sql": "CREATE INDEX steps_recipe_id_created_at ON steps (recipe_id, created_at);"
+    }
+  ],
+  "schema": {"tables": ["..."]}
+}
+```
+
+`version` changes only when a field is removed or changes meaning. New fields can appear at any time.
+
+## Command reference
 
 ```text
-[drift_query_doctor] fullScan on items, tempBTree
-  SQL: SELECT * FROM "items" ORDER BY "title" ASC
-  Plan:
-    SCAN items
-    USE TEMP B-TREE FOR ORDER BY
-  At: ItemsRepository.sorted (package:my_app/items_repository.dart 42:7)
+dart run drift_query_doctor report  <dir>        [options]
+dart run drift_query_doctor schema  <db-file>    [options]
+dart run drift_query_doctor explain <db-file> <sql|-> [options]
 ```
 
-Pass `onIssue:` to log elsewhere, or attach a `QueryDoctor` with `interceptWith` and read `doctor.reports` later.
+| Option | Commands | Meaning |
+|---|---|---|
+| `-o, --out FILE` | report, schema | Write to a file instead of stdout |
+| `-f, --format` | all | report: `markdown` or `json` (default: by `--out` extension). schema: `mermaid`, `markdown` or `json`. explain: `text` or `json` |
+| `--fail` | report, explain | Exit 1 on (new) issues |
+| `-b, --baseline FILE` | report | Accepted issues: listed apart, never fail |
+| `--update-baseline` | report | Accept every current issue into `--baseline` |
+| `--checks KIND` | report, explain | Only these kinds: `fullScan`, `tempBTree`, `automaticIndex` |
+| `--allow-tables NAME` | report, explain | Tables that may be scanned |
+| `--link A=B` | report, schema | Draw a join without a foreign key, e.g. `steps.recipe_id=recipes.id` |
+
+`explain` binds every `?` to `NULL`. Pass `-` as the SQL to read it from stdin. Run `dart run drift_query_doctor help <command>` for details.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done; nothing to fail on |
+| 1 | `--fail` and there are (new) issues |
+| 64 | Bad arguments |
+| 65 | Bad input: invalid JSON, baseline, SQL or `--link` |
+| 66 | Input file or directory not found |
+
+## Dart API
+
+| Name | What it is |
+|---|---|
+| `withQueryDoctor()` | Extension on drift's `QueryExecutor`: attach the doctor; does nothing in release |
+| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `onIssue` |
+| `expectNoFullScans()` | Run a block and throw `QueryDoctorFailure` on issues |
+| `QueryReportCollector` | Records reports from every test isolate (`package:drift_query_doctor/collector.dart`, `dart:io` only) |
+| `QueryReport`, `QueryIssue`, `IssueKind` | One statement's issues, plan and call site |
+| `QueryDoctorReport` | Markdown and JSON report with `baseline` and `links` |
+| `Baseline` | Accepted issues, read from and written to JSON |
+| `SchemaMap` | Schema from a drift database or any sqlite connection; `toMermaid()`, `toJson()` |
+| `IndexSuggestion` | Firm (from automatic indexes) and candidate (from `WHERE` / `ORDER BY`) indexes |
+| `PlanAnalyzer` | The pure function from plan rows to issues |
+
+See the [API docs](https://pub.dev/documentation/drift_query_doctor/latest/) and the [example](example/drift_query_doctor_example.dart).
 
 ## Call sites
 
-`At:` is the first stack frame outside drift, this package and the test frameworks (`stack_trace`, `matcher`, `test_api`, `test`, `flutter_test`). It works under `flutter_test`, which runs tests inside `Chain.capture`. Set `callSitePackage` to your app's package name, and the first frame from your own code wins, even when a shared helper ran the query.
+`At:` names the first stack frame outside drift, this package and the test frameworks (`stack_trace`, `matcher`, `test_api`, `test`, `flutter_test`). It works under `flutter_test`, which runs tests inside `Chain.capture`. Set `callSitePackage` to your app's package name, and the first frame from your own code wins, even when a shared helper ran the query.
 
-## Schema map and report
-
-Plain text first, so agents and code review can read it:
-
-```dart
-final report = QueryDoctorReport(
-  schema: await SchemaMap.read(db),
-  reports: doctor.reports,
-  links: {'steps.recipe_id': 'recipes.id'},
-);
-File('QUERY_DOCTOR.md').writeAsStringSync(report.toMarkdown());
-```
-
-- `SchemaMap.toMermaid()`: an `erDiagram` with primary keys, foreign keys and the indexes on each column. GitHub and most IDEs draw it. The schema is read from the live database, so tables made with `customStatement` are included.
-- `links`: tables that join by convention, without a declared foreign key, are drawn as dashed relations. Without them, such a schema is a set of unconnected boxes. The report command takes them as `--link steps.recipe_id=recipes.id`.
-- `toMarkdown()`: the diagram, issues grouped by table and suggested indexes.
-- `toJson()`: stable shapes for tools. `QueryReport.fromJson` and `SchemaMap.fromJson` read them back.
-
-### Suggested indexes
+## Suggested indexes
 
 - **Firm:** for an automatic index, the plan names the columns sqlite indexed.
-- **Candidate:** for a full scan or a sort, the columns are read from the SQL: the `=`, `IN` and `IS` columns of a simple `WHERE`, then the `ORDER BY` columns. `WHERE "recipe_id" = ? ORDER BY "created_at"` gives `CREATE INDEX steps_recipe_id_created_at ON steps (recipe_id, created_at)`. A `WHERE` with `OR`, a function call, a join or a subquery gives no candidate. Check how selective the columns are before adding one.
+- **Candidate:** for a full scan or a sort, the columns are read from the SQL: the `=`, `IN` and `IS` columns of a simple `WHERE`, then the `ORDER BY` columns. A `WHERE` with `OR`, a function call, a join or a subquery gives no candidate. Check how selective the columns are before adding one.
 
 Suggestions an existing index already covers are left out.
 
 ## Things to know
 
-- **Plans depend on data.** Without `ANALYZE` statistics sqlite guesses, so an empty test database can plan differently from a device. Treat a clean test as a good sign, not a proof.
+- **Plans depend on data.** Without `ANALYZE` statistics sqlite guesses, so an empty test database can plan differently from a device. Treat a clean run as a good sign, not a proof. `explain` on a copy of a real database gives the device's view.
 - **A scan is not always a bug.** The doctor is strict: `SELECT * FROM t` with no `WHERE` is reported too. Allow small tables instead of loosening the checks.
 - **Only your tables.** Reads of sqlite's own tables (`sqlite_master`, `pragma_*`) are ignored, and so are other doctors' `EXPLAIN` statements when two are attached.
-- **sqlite only.** Other dialects are skipped.
-
-See the [example](example/drift_query_doctor_example.dart) for a runnable demo.
+- **sqlite only.** Other drift dialects are skipped.
 
 ## Development
 
 ```sh
-dart test                       # latest allowed versions
-./tool/check_downgrade.sh       # lowest allowed versions
-dart run tool/record_plans.dart # re-record plans for PlanAnalyzer tests
+dart test                        # latest allowed versions
+./tool/check_downgrade.sh        # lowest allowed versions
+dart run tool/record_plans.dart  # re-record plans for PlanAnalyzer tests
 ```

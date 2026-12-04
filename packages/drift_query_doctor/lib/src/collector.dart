@@ -31,10 +31,12 @@ final String _isolateId =
 ///
 /// Reports are appended, so delete [directory] before a run to start fresh.
 class QueryReportCollector {
+  /// Writes into [directory], creating it if needed.
   QueryReportCollector(String directory) : directory = Directory(directory) {
     this.directory.createSync(recursive: true);
   }
 
+  /// Where this collector and the report command meet.
   final Directory directory;
 
   File get _reports => File('${directory.path}/reports-$_isolateId.jsonl');

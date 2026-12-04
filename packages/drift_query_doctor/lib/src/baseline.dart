@@ -10,6 +10,7 @@ import 'query_doctor.dart';
 /// Write one with `dart run drift_query_doctor report DIR --baseline FILE
 /// --update-baseline`, commit it, then gate with `--baseline FILE --fail`.
 class Baseline {
+  /// Accepts exactly [entries].
   const Baseline(this.entries);
 
   /// Accepts every issue in [reports].
@@ -19,6 +20,9 @@ class Baseline {
         BaselineEntry(sql: _normalize(r.sql), kind: i.kind, table: i.table),
   });
 
+  /// Reads a baseline file written by [toJson].
+  ///
+  /// Throws a [FormatException] for an unknown `version`.
   factory Baseline.fromJson(Map<String, Object?> json) {
     final version = json['version'];
     if (version != formatVersion) {
@@ -37,6 +41,7 @@ class Baseline {
   /// The version written to and expected in baseline files.
   static const formatVersion = 1;
 
+  /// The accepted issues.
   final Set<BaselineEntry> entries;
 
   /// Whether [issue] in the statement [sql] is accepted.
@@ -67,14 +72,20 @@ class Baseline {
 
 /// One accepted issue in a [Baseline].
 class BaselineEntry {
+  /// An accepted [kind] of issue on [table] in [sql].
   const BaselineEntry({
     required this.sql,
     required this.kind,
     required this.table,
   });
 
+  /// The statement, with whitespace collapsed.
   final String sql;
+
+  /// The kind of issue.
   final IssueKind kind;
+
+  /// The table, or null for a temp B-tree.
   final String? table;
 
   @override

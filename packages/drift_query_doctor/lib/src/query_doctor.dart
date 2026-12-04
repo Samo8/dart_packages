@@ -5,6 +5,7 @@ import 'plan_analyzer.dart';
 
 /// Settings for [QueryDoctor].
 class QueryDoctorOptions {
+  /// Options with every check on and nothing allowed by default.
   const QueryDoctorOptions({
     this.checks = const {
       IssueKind.fullScan,
@@ -39,6 +40,7 @@ class QueryDoctorOptions {
 
 /// The issues found in one SQL statement, with its plan and call site.
 class QueryReport {
+  /// A report for one statement.
   const QueryReport({
     required this.sql,
     required this.plan,
@@ -64,13 +66,19 @@ class QueryReport {
     ],
   );
 
+  /// The statement as drift sent it, with `?` placeholders.
   final String sql;
+
+  /// Its `EXPLAIN QUERY PLAN` rows.
   final List<PlanRow> plan;
+
+  /// What is wrong with the plan; never empty in a report.
   final List<QueryIssue> issues;
 
   /// The first stack frame outside drift and this package, if found.
   final String? callSite;
 
+  /// The report as JSON; read it back with [QueryReport.fromJson].
   Map<String, Object?> toJson() => {
     'sql': sql,
     'callSite': callSite,
@@ -124,8 +132,10 @@ class QueryReport {
 /// or for one block with `db.runWithInterceptor`. It does nothing on
 /// non-sqlite dialects.
 class QueryDoctor extends QueryInterceptor {
+  /// A doctor with [options].
   QueryDoctor([this.options = const QueryDoctorOptions()]);
 
+  /// What to check and where issues go.
   final QueryDoctorOptions options;
 
   final _seen = <String>{};

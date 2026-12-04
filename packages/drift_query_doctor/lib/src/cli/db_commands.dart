@@ -1,3 +1,6 @@
+// Not exported: the CLI's internals, documented by its --help.
+// ignore_for_file: public_member_api_docs
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -81,7 +84,8 @@ class SchemaCommand extends Command<int> {
           'json' => '${_json.convert(schema.toJson())}\n',
           'markdown' =>
             '# Schema of ${File(path).uri.pathSegments.last}\n\n'
-                '${schema.tables.length} tables.\n\n'
+                '${schema.tables.length} '
+                '${schema.tables.length == 1 ? 'table' : 'tables'}.\n\n'
                 '```mermaid\n${schema.toMermaid(links: links)}```\n',
           _ => schema.toMermaid(links: links),
         };

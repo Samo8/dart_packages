@@ -16,6 +16,7 @@ import 'schema_map.dart';
 /// File('QUERY_DOCTOR.md').writeAsStringSync(report.toMarkdown());
 /// ```
 class QueryDoctorReport {
+  /// A report on [reports] against [schema].
   const QueryDoctorReport({
     required this.schema,
     required this.reports,
@@ -27,6 +28,7 @@ class QueryDoctorReport {
   /// removed or changes meaning; new fields can appear at any time.
   static const formatVersion = 1;
 
+  /// The schema to draw; empty to leave the diagram out.
   final SchemaMap schema;
 
   /// Every statement with issues, new and known.
@@ -121,6 +123,8 @@ class QueryDoctorReport {
     'schema': schema.toJson(),
   };
 
+  /// A Markdown page: summary, schema diagram, new issues by table,
+  /// suggested indexes and, with a [baseline], the known issues.
   String toMarkdown() {
     final news = newReports;
     final known = knownReports;

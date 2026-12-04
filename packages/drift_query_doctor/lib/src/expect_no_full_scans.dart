@@ -5,8 +5,10 @@ import 'query_doctor.dart';
 
 /// Thrown by [expectNoFullScans] when queries in its block have issues.
 class QueryDoctorFailure implements Exception {
+  /// A failure listing [reports].
   const QueryDoctorFailure(this.reports);
 
+  /// The statements that had issues, with their plans.
   final List<QueryReport> reports;
 
   @override

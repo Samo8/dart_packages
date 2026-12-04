@@ -1,7 +1,14 @@
 name: drift_query_doctor
-description: Finds drift queries that scan whole tables or sort without an index, in debug builds and tests.
+description: Finds slow drift queries (full scans, sorts without an index) in tests, CI and debug builds, and maps the schema as Mermaid and JSON.
 version: 0.0.1
 repository: https://github.com/Samo8/dart_packages/tree/main/packages/drift_query_doctor
+issue_tracker: https://github.com/Samo8/dart_packages/issues
+topics:
+  - drift
+  - sqlite
+  - database
+  - performance
+  - testing
 resolution: workspace
 
 environment:

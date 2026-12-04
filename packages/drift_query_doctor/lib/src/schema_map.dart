@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 /// A column read from `PRAGMA table_info`.
 class SchemaColumn {
+  /// A column as `PRAGMA table_info` describes it.
   const SchemaColumn({
     required this.name,
     required this.type,
@@ -9,6 +10,7 @@ class SchemaColumn {
     required this.primaryKey,
   });
 
+  /// Reads a column back from [toJson].
   factory SchemaColumn.fromJson(Map<String, Object?> json) => SchemaColumn(
     name: json['name']! as String,
     type: json['type']! as String,
@@ -16,15 +18,19 @@ class SchemaColumn {
     primaryKey: json['primaryKey']! as int,
   );
 
+  /// The column name.
   final String name;
 
   /// The declared type, e.g. `INTEGER` or `TEXT`; empty if none was given.
   final String type;
+
+  /// Whether the column is `NOT NULL`.
   final bool notNull;
 
   /// Position in the primary key, starting at 1; 0 if not part of it.
   final int primaryKey;
 
+  /// The column as JSON.
   Map<String, Object?> toJson() => {
     'name': name,
     'type': type,
@@ -35,6 +41,7 @@ class SchemaColumn {
 
 /// An index read from `PRAGMA index_list` and `PRAGMA index_info`.
 class SchemaIndex {
+  /// An index as `PRAGMA index_list` describes it.
   const SchemaIndex({
     required this.name,
     required this.columns,
@@ -42,6 +49,7 @@ class SchemaIndex {
     required this.origin,
   });
 
+  /// Reads an index back from [toJson].
   factory SchemaIndex.fromJson(Map<String, Object?> json) => SchemaIndex(
     name: json['name']! as String,
     columns: (json['columns']! as List).cast<String>(),
@@ -49,16 +57,20 @@ class SchemaIndex {
     origin: json['origin']! as String,
   );
 
+  /// The index name; sqlite names automatic ones `sqlite_autoindex_*`.
   final String name;
 
   /// Indexed columns, in index order. Expression columns are left out.
   final List<String> columns;
+
+  /// Whether the index is unique.
   final bool unique;
 
   /// `c` for `CREATE INDEX`, `u` for a `UNIQUE` constraint, `pk` for a
   /// primary key.
   final String origin;
 
+  /// The index as JSON.
   Map<String, Object?> toJson() => {
     'name': name,
     'columns': columns,
@@ -69,12 +81,14 @@ class SchemaIndex {
 
 /// A foreign key read from `PRAGMA foreign_key_list`.
 class SchemaForeignKey {
+  /// A foreign key from [from] to [table].[to].
   const SchemaForeignKey({
     required this.from,
     required this.table,
     required this.to,
   });
 
+  /// Reads a foreign key back from [toJson].
   factory SchemaForeignKey.fromJson(Map<String, Object?> json) =>
       SchemaForeignKey(
         from: json['from']! as String,
@@ -91,10 +105,13 @@ class SchemaForeignKey {
   /// Referenced column; null when it is the referenced table's primary key.
   final String? to;
 
+  /// The foreign key as JSON.
   Map<String, Object?> toJson() => {'from': from, 'table': table, 'to': to};
 }
 
+/// A table with its columns, indexes and foreign keys.
 class SchemaTable {
+  /// A table named [name].
   const SchemaTable({
     required this.name,
     required this.columns,
@@ -102,6 +119,7 @@ class SchemaTable {
     required this.foreignKeys,
   });
 
+  /// Reads a table back from [toJson].
   factory SchemaTable.fromJson(Map<String, Object?> json) => SchemaTable(
     name: json['name']! as String,
     columns: [
@@ -119,11 +137,19 @@ class SchemaTable {
     ],
   );
 
+  /// The table name.
   final String name;
+
+  /// Columns in declaration order.
   final List<SchemaColumn> columns;
+
+  /// Indexes sorted by name, including ones for keys and `UNIQUE`.
   final List<SchemaIndex> indexes;
+
+  /// Declared foreign keys.
   final List<SchemaForeignKey> foreignKeys;
 
+  /// The table as JSON.
   Map<String, Object?> toJson() => {
     'name': name,
     'columns': [for (final c in columns) c.toJson()],
@@ -137,6 +163,7 @@ class SchemaTable {
 /// Read at runtime, so it also covers tables made with `customStatement`
 /// that drift's generated code does not know about.
 class SchemaMap {
+  /// A schema of [tables].
   const SchemaMap(this.tables);
 
   /// Reads a schema back from [toJson].

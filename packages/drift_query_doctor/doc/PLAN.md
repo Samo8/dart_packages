@@ -70,7 +70,9 @@ Every output is plain text first, so agents can read it without a UI.
 3. ~~`expectNoFullScans`.~~ Done; throws `QueryDoctorFailure`, so no runtime dependency on `package:test`.
 4. ~~Example app, README~~, publish 0.1.0. Docs done and `dart pub publish --dry-run` passes; publishing is manual.
 5. ~~Schema map: Mermaid, JSON, markdown report.~~ Done, shipped in 0.1.0. Index suggestions only for automatic-index plans so far.
-6. Try it in a real app with a customSelect-heavy schema.
+6. ~~Try it in a real app with a customSelect-heavy schema.~~ Done on a real Flutter app; its findings shaped the floor, call sites, collector and suggestions.
+7. ~~CLI for people, CI and agents~~: `report` (gate, baseline), `schema` and `explain` on a `.sqlite` file, JSON with `version`.
+8. Next: first pub.dev release (0.0.1), then the DevTools tab.
 
 ## Sources
 - SQLite, [EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html): output format, SCAN vs. SEARCH, temp B-trees.

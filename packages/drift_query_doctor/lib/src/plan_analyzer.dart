@@ -3,6 +3,7 @@
 /// sqlite returns `(id, parent, notused, detail)`. Only [detail] is used for
 /// analysis; [id] and [parent] keep the tree shape for reports.
 class PlanRow {
+  /// A plan row as sqlite returns it.
   const PlanRow({required this.id, required this.parent, required this.detail});
 
   /// Reads a row as returned by sqlite or drift (`id`, `parent`, `detail`).
@@ -12,8 +13,13 @@ class PlanRow {
     detail: map['detail']! as String,
   );
 
+  /// The row's id; children name it as [parent].
   final int id;
+
+  /// The id of the row this one is nested under; 0 at the top.
   final int parent;
+
+  /// What sqlite does at this step, e.g. `SCAN items`.
   final String detail;
 
   @override
@@ -36,12 +42,14 @@ enum IssueKind {
 
 /// A problem found in a query plan.
 class QueryIssue {
+  /// An issue of [kind] on [table], found in plan row [detail].
   const QueryIssue({
     required this.kind,
     required this.table,
     required this.detail,
   });
 
+  /// What kind of problem this is.
   final IssueKind kind;
 
   /// The real table name, with aliases resolved. Null for [IssueKind.tempBTree],
@@ -71,6 +79,8 @@ class QueryIssue {
 /// It is strict on purpose: `SELECT * FROM t` with no `WHERE` is reported as
 /// a full scan. Put small lookup tables in [allowTables] to silence them.
 class PlanAnalyzer {
+  /// An analyzer that skips [allowTables] and, if given, reports only
+  /// [knownTables].
   const PlanAnalyzer({this.allowTables = const {}, this.knownTables});
 
   /// Tables whose issues are never reported.

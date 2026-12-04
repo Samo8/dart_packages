@@ -3,6 +3,7 @@ import 'query_doctor.dart';
 
 /// A `CREATE INDEX` that would likely remove an issue.
 class IndexSuggestion {
+  /// An index on [table] over [columns], in that order.
   const IndexSuggestion({
     required this.table,
     required this.columns,
@@ -17,7 +18,10 @@ class IndexSuggestion {
         candidate: json['candidate']! as bool,
       );
 
+  /// The table to index.
   final String table;
+
+  /// The columns, in index order: equality columns first.
   final List<String> columns;
 
   /// True when read from the query's `WHERE` and `ORDER BY` text rather than
@@ -25,10 +29,13 @@ class IndexSuggestion {
   /// before adding it.
   final bool candidate;
 
+  /// The index name, `<table>_<columns>`.
   String get name => '${table}_${columns.join('_')}';
 
+  /// The `CREATE INDEX` statement.
   String get sql => 'CREATE INDEX $name ON $table (${columns.join(', ')});';
 
+  /// The suggestion as JSON, including its [sql].
   Map<String, Object?> toJson() => {
     'table': table,
     'columns': columns,
