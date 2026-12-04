@@ -19,4 +19,10 @@ First release.
   - A "Code → tables" view.
 - `QueryDoctorOptions.onQuery` and `QueryReportCollector(recordAll: true)` record clean statements too, with the tables each statement reads (`QueryReport.tables`). The report lists them as `cleanStatements`.
 - The Mermaid output leaves index names out of attribute rows, so GitHub draws narrower boxes.
+- App first: statements run from test code (`test/`, `integration_test/`, `*_test.dart`) are listed apart and don't flag tables, add suggestions or fail `--fail`. `report --include-tests` and `QueryDoctorReport(includeTests: true)` count them. The summary has `testStatements`.
+- Writes: with `onQuery`, `INSERT` statements are recorded too, with their table. The summary and Markdown list `tablesNotChecked` and `tablesOnlyWritten`.
+- Index suggestions: none for `--allow-tables` tables or test-only issues, and one per statement. A shorter suggestion is merged into a longer one it starts. Low-value candidates (boolean columns, the only column of a tiny table) are marked and ranked last.
+- Call sites: `QueryDoctorOptions.skipFrames` skips helper frames. The collector's own schema lookups are never recorded; `QueryDoctor.unchecked` does the same for any block.
+- `explain --with-index "CREATE INDEX …"` (repeatable) applies indexes to an in-memory copy and shows the plan before and after, side by side or as JSON. `--fail` checks the after plan.
+- HTML page: an expandable key that explains every mark. Tables only written to are dashed, unchecked ones grey. Tooltips stay inside the window and list index names one per line.
 - Works with drift 2.34 and later and sqlite3 3.3 and later.

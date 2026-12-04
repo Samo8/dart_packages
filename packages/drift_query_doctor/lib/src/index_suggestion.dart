@@ -8,6 +8,7 @@ class IndexSuggestion {
     required this.table,
     required this.columns,
     required this.candidate,
+    this.lowValue,
   });
 
   /// Reads a suggestion back from [toJson].
@@ -16,6 +17,7 @@ class IndexSuggestion {
         table: json['table']! as String,
         columns: (json['columns']! as List).cast<String>(),
         candidate: json['candidate']! as bool,
+        lowValue: json['lowValue'] as String?,
       );
 
   /// The table to index.
@@ -29,6 +31,20 @@ class IndexSuggestion {
   /// before adding it.
   final bool candidate;
 
+  /// Why this candidate is unlikely to help, or null. For example, a
+  /// boolean column (compared to `0`, `1`, `TRUE` or `FALSE`, or used bare)
+  /// splits a table into two halves, and a tiny table is cheap to scan.
+  /// Such suggestions are ranked last.
+  final String? lowValue;
+
+  /// A copy marked [lowValue] with [reason], keeping an earlier reason.
+  IndexSuggestion markLowValue(String reason) => IndexSuggestion(
+    table: table,
+    columns: columns,
+    candidate: candidate,
+    lowValue: lowValue ?? reason,
+  );
+
   /// The index name, `<table>_<columns>`.
   String get name => '${table}_${columns.join('_')}';
 
@@ -40,6 +56,7 @@ class IndexSuggestion {
     'table': table,
     'columns': columns,
     'candidate': candidate,
+    'lowValue': lowValue,
     'sql': sql,
   };
 
@@ -54,7 +71,11 @@ class IndexSuggestion {
   int get hashCode => Object.hash(table, candidate, Object.hashAll(columns));
 
   @override
-  String toString() => candidate ? '$sql -- candidate' : sql;
+  String toString() => [
+    sql,
+    if (candidate) ' -- candidate',
+    if (lowValue != null) ', low value: $lowValue',
+  ].join();
 
   /// Suggestions for every issue in [report].
   ///
@@ -74,7 +95,9 @@ class IndexSuggestion {
     if (hasScanOrSort) {
       final tables = {for (final i in report.issues) ?i.table};
       if (fromSql(report.sql) case final s?
-          when tables.isEmpty || tables.contains(s.table)) {
+          when (tables.isEmpty || tables.contains(s.table)) &&
+              // One index per statement: the one sqlite built wins.
+              !out.any((f) => f.table == s.table)) {
         out.add(s);
       }
     }
@@ -126,6 +149,14 @@ class IndexSuggestion {
     '^(?:$_name\\.)?($_name)\\s*(?:==?|IN\\b|IS\\b(?!\\s+NOT\\b))',
     caseSensitive: false,
   );
+  static final _boolTerm = RegExp(
+    '^(?:$_name\\.)?($_name)\\s*(?:==?|IS)\\s*(?:0|1|TRUE|FALSE)\$',
+    caseSensitive: false,
+  );
+  static final _bareTerm = RegExp(
+    '^(?:NOT\\s+)?(?:$_name\\.)?($_name)\$',
+    caseSensitive: false,
+  );
   static final _orderTerm = RegExp(
     '^(?:$_name\\.)?($_name)(?:\\s+(?:ASC|DESC)\\b)?(?:\\s+NULLS\\s+(?:FIRST|LAST))?\$',
     caseSensitive: false,
@@ -147,14 +178,23 @@ class IndexSuggestion {
     if (table == null) return null;
 
     final columns = <String>[];
+    String? lowValue;
     if (_where.firstMatch(text) case final m?) {
       final where = m.group(1)!.trim();
       // OR, function calls and grouping parentheses: no simple prefix.
       if (_or.hasMatch(where) || where.replaceAll(_inList, '').contains('(')) {
         return null;
       }
-      for (final term in where.split(_and)) {
-        if (_eqTerm.firstMatch(term.trim()) case final t?) {
+      for (final raw in where.split(_and)) {
+        final term = raw.trim();
+        if (_boolTerm.firstMatch(term) case final t?) {
+          lowValue ??= 'boolean column ${_unquote(t.group(1)!)}';
+        } else if (_bareTerm.firstMatch(term) case final t?) {
+          // `WHERE "done"`: no index can serve it, and the column is a flag.
+          lowValue ??= 'boolean column ${_unquote(t.group(1)!)}';
+          continue;
+        }
+        if (_eqTerm.firstMatch(term) case final t?) {
           columns.add(_unquote(t.group(1)!));
         }
         // Ranges, LIKE, != and the like stay out: an index can use at most
@@ -174,6 +214,7 @@ class IndexSuggestion {
       table: _unquote(table.group(1)!),
       columns: columns,
       candidate: true,
+      lowValue: lowValue,
     );
   }
 

@@ -110,7 +110,11 @@ void main() {
             .get();
       });
 
-      final report = QueryDoctorReport(schema: schema, reports: doctor.reports);
+      final report = QueryDoctorReport(
+        schema: schema,
+        reports: doctor.reports,
+        includeTests: true,
+      );
       expect(report.byTable().keys, containsAll(['items', 'tags']));
       // Firm (automatic index) first, then candidates. items_category does
       // not cover (category, title): it would still sort.
@@ -134,9 +138,55 @@ void main() {
         'newIssues',
         'knownIssues',
         'cleanStatements',
+        'testStatements',
         'suggestedIndexes',
         'schema',
       ]);
+    });
+  });
+
+  group('app first', () {
+    QueryReport scan(String table, String callSite) => QueryReport(
+      sql: 'SELECT * FROM $table WHERE title = ?',
+      plan: [PlanRow(id: 2, parent: 0, detail: 'SCAN $table')],
+      issues: [
+        QueryIssue(kind: IssueKind.fullScan, table: table, detail: 'SCAN'),
+      ],
+      tables: [table],
+      callSite: callSite,
+    );
+
+    test('test call sites are listed apart and never count', () {
+      final reports = [
+        scan('items', 'ItemsDao.find (package:app/items_dao.dart 3:1)'),
+        scan('tags', 'main (test/tags_test.dart 9:5)'),
+        scan('statuses', 'run (integration_test/app_test.dart 1:1)'),
+      ];
+      final report = QueryDoctorReport(schema: schema, reports: reports);
+      expect(report.newReports.map((r) => r.tables.single), ['items']);
+      expect(report.testReports, hasLength(2));
+      expect(report.summary['testStatements'], 2);
+      expect(report.summary['tablesWithNewIssues'], ['items']);
+      expect(report.toJson()['testStatements'], hasLength(2));
+      final md = report.toMarkdown();
+      expect(md, contains('2 statements with issues ran only from test'));
+      expect(md, contains('## From test code only (not counted)'));
+
+      final all = QueryDoctorReport(
+        schema: schema,
+        reports: reports,
+        includeTests: true,
+      );
+      expect(all.newReports, hasLength(3));
+      expect(all.testReports, isEmpty);
+    });
+
+    test('only test issues: no new issues, nothing to fail on', () {
+      final report = QueryDoctorReport(
+        schema: schema,
+        reports: [scan('tags', 'main (test/tags_test.dart 9:5)')],
+      );
+      expect(report.hasNewIssues, isFalse);
     });
   });
 }

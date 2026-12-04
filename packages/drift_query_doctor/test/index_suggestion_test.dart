@@ -122,4 +122,132 @@ void main() {
     expect(IndexSuggestion.fromJson(s.toJson()), s);
     expect(s.toJson()['sql'], 'CREATE INDEX t_a_b ON t (a, b);');
   });
+
+  group('low-value candidates', () {
+    test('a column compared to 0, 1, TRUE or FALSE', () {
+      for (final v in ['0', '1', 'TRUE', 'false']) {
+        final s = IndexSuggestion.fromSql(
+          'SELECT * FROM "tasks" WHERE "done" = $v ORDER BY "due"',
+        )!;
+        expect(s.columns, ['done', 'due']);
+        expect(s.lowValue, 'boolean column done');
+      }
+    });
+
+    test('a bare boolean is marked and left out of the columns', () {
+      final s = IndexSuggestion.fromSql(
+        'SELECT * FROM "tasks" WHERE NOT "done" AND "owner" = ?',
+      )!;
+      expect(s.columns, ['owner']);
+      expect(s.lowValue, 'boolean column done');
+      expect(
+        s.toString(),
+        'CREATE INDEX tasks_owner ON tasks (owner); -- candidate, '
+        'low value: boolean column done',
+      );
+      expect(IndexSuggestion.fromJson(s.toJson()).lowValue, s.lowValue);
+    });
+
+    test('an ordinary candidate is not low value', () {
+      expect(
+        IndexSuggestion.fromSql('SELECT * FROM t WHERE a = ?')!.lowValue,
+        isNull,
+      );
+    });
+  });
+
+  group('suggestions in a report', () {
+    SchemaTable table(String name, List<(String, String, int)> columns) =>
+        SchemaTable(
+          name: name,
+          columns: [
+            for (final (n, type, pk) in columns)
+              SchemaColumn(name: n, type: type, notNull: false, primaryKey: pk),
+          ],
+          indexes: const [],
+          foreignKeys: const [],
+        );
+    final schema = SchemaMap([
+      table('steps', [
+        ('id', 'INTEGER', 1),
+        ('recipe_id', 'INTEGER', 0),
+        ('created_at', 'INTEGER', 0),
+        ('archived', 'BOOLEAN', 0),
+      ]),
+      table('kinds', [('id', 'INTEGER', 1), ('label', 'TEXT', 0)]),
+      table('lookup', [('id', 'INTEGER', 1), ('code', 'TEXT', 0)]),
+    ]);
+    QueryReport scan(String sql, String table, {String? callSite}) =>
+        QueryReport(
+          sql: sql,
+          plan: [PlanRow(id: 2, parent: 0, detail: 'SCAN $table')],
+          issues: [
+            QueryIssue(
+              kind: IssueKind.fullScan,
+              table: table,
+              detail: 'SCAN $table',
+            ),
+          ],
+          tables: [table],
+          callSite: callSite,
+        );
+
+    test('ranked firm, candidate, then low value; prefixes merged', () {
+      final report = QueryDoctorReport(
+        schema: schema,
+        reports: [
+          scan('SELECT * FROM kinds WHERE label = ?', 'kinds'),
+          scan('SELECT * FROM steps WHERE archived = ?', 'steps'),
+          scan('SELECT * FROM steps WHERE recipe_id = ?', 'steps'),
+          scan(
+            'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created_at',
+            'steps',
+          ),
+        ],
+      );
+      expect(report.suggestedIndexes.map((s) => s.toString()), [
+        // (recipe_id) starts (recipe_id, created_at): one composite index.
+        'CREATE INDEX steps_recipe_id_created_at ON steps '
+            '(recipe_id, created_at); -- candidate',
+        'CREATE INDEX kinds_label ON kinds (label); -- candidate, '
+            'low value: only column of a tiny table',
+        'CREATE INDEX steps_archived ON steps (archived); -- candidate, '
+            'low value: boolean column archived',
+      ]);
+    });
+
+    test('nothing for allowTables or issues only test code has', () {
+      final report = QueryDoctorReport(
+        schema: schema,
+        allowTables: const {'lookup'},
+        reports: [
+          scan('SELECT * FROM lookup WHERE code = ?', 'lookup'),
+          scan(
+            'SELECT * FROM steps WHERE recipe_id = ?',
+            'steps',
+            callSite: 'main (test/steps_test.dart 3:1)',
+          ),
+        ],
+      );
+      expect(report.suggestedIndexes, isEmpty);
+    });
+
+    test('one index per statement: the automatic one wins', () {
+      final report = QueryReport(
+        sql: 'SELECT * FROM steps WHERE recipe_id = ?',
+        plan: const [],
+        issues: const [
+          QueryIssue(kind: IssueKind.fullScan, table: 'steps', detail: ''),
+          QueryIssue(
+            kind: IssueKind.automaticIndex,
+            table: 'steps',
+            detail: 'SEARCH steps USING AUTOMATIC COVERING INDEX (kind=?)',
+          ),
+        ],
+      );
+      expect(IndexSuggestion.forReport(report).map((s) => s.toString()), [
+        'CREATE INDEX steps_kind ON steps (kind);',
+      ]);
+    });
+  });
 }

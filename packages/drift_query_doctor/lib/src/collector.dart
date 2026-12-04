@@ -63,15 +63,18 @@ class QueryReportCollector {
 
   /// Saves the schema of [db], so the merged report can draw it.
   Future<void> addSchema(DatabaseConnectionUser db) async {
-    final schema = await SchemaMap.read(db);
+    // Its own lookups are never the app's statements.
+    final schema = await QueryDoctor.unchecked(() => SchemaMap.read(db));
     // Write then rename, so a reader never sees half a file.
     final tmp = File('${directory.path}/.schema-$_isolateId.json.tmp');
     tmp.writeAsStringSync(jsonEncode(schema.toJson()), flush: true);
     tmp.renameSync('${directory.path}/schema-$_isolateId.json');
   }
 
-  /// All reports in [directory], merged by SQL (the first one seen wins) and
-  /// sorted by SQL for stable output.
+  /// All reports in [directory], merged by SQL and sorted by SQL for stable
+  /// output. The first report of a statement wins, except that one from app
+  /// code replaces one from test code, so a statement is only counted as
+  /// test-only when no app code ran it.
   static List<QueryReport> readReports(String directory) {
     final bySql = <String, QueryReport>{};
     for (final file in _files(directory, 'reports-', '.jsonl')) {
@@ -80,7 +83,10 @@ class QueryReportCollector {
         final report = QueryReport.fromJson(
           jsonDecode(line) as Map<String, Object?>,
         );
-        bySql.putIfAbsent(report.sql, () => report);
+        final seen = bySql[report.sql];
+        if (seen == null || (seen.isTestCallSite && !report.isTestCallSite)) {
+          bySql[report.sql] = report;
+        }
       }
     }
     return [for (final sql in bySql.keys.toList()..sort()) bySql[sql]!];

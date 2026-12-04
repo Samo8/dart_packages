@@ -113,7 +113,7 @@ dart run drift_query_doctor report build/query_doctor -o QUERY_DOCTOR.md
 
 `QUERY_DOCTOR.md` holds a Mermaid diagram of the schema, the issues grouped by table and suggested `CREATE INDEX` statements. Statements are merged by SQL, so a query that 50 tests run shows up once.
 
-To see which code reads which table, not only the problems, record clean statements too: pass `onQuery` instead of `onIssue`, and `recordAll: true`:
+To see which code reads which table, not only the problems, record clean statements too: pass `onQuery` instead of `onIssue`, and `recordAll: true`. `INSERT` statements are recorded then as well, without a plan, so the report can tell a table nothing read (`tablesNotChecked`) from one that only saw writes (`tablesOnlyWritten`):
 
 ```dart
 final _collector = QueryReportCollector('build/query_doctor', recordAll: true);
@@ -131,7 +131,8 @@ open query_doctor.html            # or double-click it; no server needed
 One self-contained file: CSS, script and data are inline, with no CDN and no network, so it opens from `file://` and can be attached to a CI run.
 
 - **Schema.** The most-joined table sits in the middle, with the tables that join it around it. Tables without joins are packed in a grid next to them, under "No joins". The same schema always draws the same way. Edges run from the joined column to the parent's column: hover one to see it and highlight both columns. Foreign keys are solid lines, `--link` joins are dashed. Index names are in the tooltips and the side panel.
-- **Issues.** Tables and the columns of suggested indexes are coloured by issue: full scan, temp B-tree sort or automatic index. Click a table to open its columns, indexes and every statement that touched it, with SQL, plan, call site, issue kinds and the suggested `CREATE INDEX`. "Hide test/ call sites" leaves out statements that test code ran directly.
+- **Issues.** A table's border shows the worst issue an app statement has on it: full scan, temp B-tree sort or automatic index. Green means it was read cleanly, dashed means only writes were seen, and grey means no checked statement touched it. Shaded rows are the columns of a suggested index. The expandable **Key** explains every mark. Click a table to open its columns, indexes and every statement that touched it, with SQL, plan, call site, issue kinds and the suggested `CREATE INDEX`.
+- **App first.** Statements run from test code are listed with a `test` tag but don't colour tables or count, so a scan in a test helper doesn't flag a table. Tick "Include test/ call sites" to count them.
 - **Code → tables.** Dart files that ran queries on the left, tables on the right, each edge coloured clean or by its worst issue. This needs `recordAll: true`, which records clean statements too.
 - **Controls.** Zoom with `+` / `−`, the mouse wheel or a pinch. Fit to screen (also the view on open) or 100%. Drag to pan, drag a table to move it, search to jump to a table, save the view as SVG, and switch light or dark. `#table=steps` in the URL opens that table's panel; `#code` opens the Code → tables view.
 
@@ -142,13 +143,16 @@ adb exec-out run-as com.example.app cat databases/app.sqlite > app.sqlite
 dart run drift_query_doctor schema app.sqlite -f markdown -o SCHEMA.md
 dart run drift_query_doctor schema app.sqlite -o schema.html   # interactive diagram
 dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created'
+# Try an index without touching the file: the plan before and after.
+dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ?' \
+  --with-index 'CREATE INDEX steps_recipe_id ON steps (recipe_id)' --fail
 ```
 
 The Mermaid diagram is drawn by GitHub and by the VS Code Markdown preview. It marks `PK` and `FK` columns and leaves index names out, so the boxes stay narrow. The JSON and the HTML page list the indexes. Tables that join by convention, without a foreign key, can be connected with `--link steps.recipe_id=recipes.id`. They are drawn as dashed lines.
 
 ## In CI
 
-The `report` command gates a pipeline. With `--fail` it exits with code 1 when there are issues. A baseline file lets an existing app turn the gate on today and fail only on new issues:
+The `report` command gates a pipeline. With `--fail` it exits with code 1 when there are issues. Only statements from app code count: a statement run only from test code (`test/`, `integration_test/`, `*_test.dart`) is listed apart and never fails the run. Add `--include-tests` to count those too. A baseline file lets an existing app turn the gate on today and fail only on new issues:
 
 ```sh
 # Once, to accept today's issues. Commit the file.
@@ -190,7 +194,8 @@ Every command has `--format json` (or `-f json`), writes data to stdout and diag
 flutter test
 dart run drift_query_doctor report build/query_doctor -f json > report.json
 # read summary, newIssues and suggestedIndexes; add an index in a migration
-dart run drift_query_doctor explain app.sqlite "<sql from the report>" -f json --fail
+dart run drift_query_doctor explain app.sqlite "<sql from the report>" \
+  --with-index "<suggested CREATE INDEX>" -f json --fail   # before/after
 ```
 
 `report -f json` returns:
@@ -202,10 +207,13 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" -f json -
     "newStatements": 1,
     "knownStatements": 0,
     "cleanStatements": 4,
+    "testStatements": 0,
     "newIssuesByKind": {"fullScan": 1, "tempBTree": 1, "automaticIndex": 0},
     "tablesWithNewIssues": ["steps"],
     "suggestedIndexes": 1,
-    "tables": 11
+    "tables": 11,
+    "tablesNotChecked": ["feature_flags", "sync_state"],
+    "tablesOnlyWritten": ["sync_state"]
   },
   "newIssues": [
     {
@@ -248,11 +256,13 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 |---|---|---|
 | `-o, --out FILE` | report, schema | Write to a file instead of stdout |
 | `-f, --format` | all | report: `markdown`, `json` or `html`. schema: `mermaid`, `markdown`, `json` or `html`. Both default by the `--out` extension (`.json`, `.html`, `.md`), else Markdown / Mermaid. explain: `text` or `json` |
-| `--fail` | report, explain | Exit 1 on (new) issues |
+| `--fail` | report, explain | Exit 1 on (new) issues; with `--with-index`, on issues left after |
+| `--include-tests` | report | Count statements run from test code; by default they are listed apart |
+| `--with-index SQL` | explain | Apply a `CREATE INDEX` (repeatable) to an in-memory copy and show the plan before and after |
 | `-b, --baseline FILE` | report | Accepted issues: listed apart, never fail |
 | `--update-baseline` | report | Accept every current issue into `--baseline` |
 | `--checks KIND` | report, explain | Only these kinds: `fullScan`, `tempBTree`, `automaticIndex` |
-| `--allow-tables NAME` | report, explain | Tables that may be scanned |
+| `--allow-tables NAME` | report, explain | Tables that may be scanned; never given a suggested index |
 | `--link A=B` | report, schema | Draw a join without a foreign key, e.g. `steps.recipe_id=recipes.id` |
 
 `explain` binds every `?` to `NULL`. Pass `-` as the SQL to read it from stdin. Run `dart run drift_query_doctor help <command>` for details.
@@ -270,11 +280,11 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | Name | What it is |
 |---|---|
 | `withQueryDoctor()` | Extension on drift's `QueryExecutor`: attach the doctor; does nothing in release |
-| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `onIssue`, `onQuery` (every statement, clean ones too) |
+| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `skipFrames`, `onIssue`, `onQuery` (every statement, clean ones and `INSERT`s too) |
 | `expectNoFullScans()` | Run a block and throw `QueryDoctorFailure` on issues |
 | `QueryReportCollector` | Records reports from every test isolate (`package:drift_query_doctor/collector.dart`, `dart:io` only); `recordAll` keeps clean statements |
 | `QueryReport`, `QueryIssue`, `IssueKind` | One statement's issues, plan and call site |
-| `QueryDoctorReport` | Markdown, JSON and HTML (`toHtml()`) report with `baseline` and `links` |
+| `QueryDoctorReport` | Markdown, JSON and HTML (`toHtml()`) report with `baseline`, `links`, `includeTests` and `allowTables` |
 | `Baseline` | Accepted issues, read from and written to JSON |
 | `SchemaMap` | Schema from a drift database or any sqlite connection; `toMermaid()`, `toJson()`, `toHtml()` |
 | `IndexSuggestion` | Firm (from automatic indexes) and candidate (from `WHERE` / `ORDER BY`) indexes |
@@ -284,12 +294,20 @@ See the [API docs](https://pub.dev/documentation/drift_query_doctor/latest/) and
 
 ## Call sites
 
-`At:` names the first stack frame outside drift, this package and the test frameworks (`stack_trace`, `matcher`, `test_api`, `test`, `flutter_test`). It works under `flutter_test`, which runs tests inside `Chain.capture`. Set `callSitePackage` to your app's package name, and the first frame from your own code wins, even when a shared helper ran the query.
+`At:` names the first stack frame outside drift, this package and the test frameworks (`stack_trace`, `matcher`, `test_api`, `test`, `flutter_test`). It works under `flutter_test`, which runs tests inside `Chain.capture`. Set `callSitePackage` to your app's package name, and the first frame from your own code wins, even when a shared helper ran the query. Frames whose location contains a `skipFrames` entry are passed over too, e.g. `skipFrames: ['test/helpers/database/']` for a helper that only opens the database.
+
+The statements `QueryReportCollector.addSchema` runs to read the schema are never checked or recorded. Wrap your own setup queries in `QueryDoctor.unchecked(() async { ... })` for the same effect.
+
+A call site under `test/`, `integration_test/` or in a `*_test.dart` file makes the statement a test statement. Reports count app statements only unless told otherwise. When the same SQL ran from both, the app call site wins.
 
 ## Suggested indexes
 
 - **Firm:** for an automatic index, the plan names the columns sqlite indexed.
 - **Candidate:** for a full scan or a sort, the columns are read from the SQL: the `=`, `IN` and `IS` columns of a simple `WHERE`, then the `ORDER BY` columns. A `WHERE` with `OR`, a function call, a join or a subquery gives no candidate. Check how selective the columns are before adding one.
+
+One statement gives at most one index per table: when sqlite built an automatic index, that one wins. Across statements, an index whose columns start a longer suggestion is merged into it.
+
+Nothing is suggested for tables in `--allow-tables`, or for issues that only test code has. A candidate is marked **low value** and ranked last when it is probably not worth an index: a column compared to `0`, `1`, `TRUE` or `FALSE`, used bare as a boolean (`WHERE "done"`) or declared `BOOLEAN`, or the only column of a tiny table (a primary key plus one column).
 
 Suggestions an existing index already covers are left out.
 

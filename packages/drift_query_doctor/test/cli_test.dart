@@ -69,6 +69,30 @@ void main() {
       expect(File(out).readAsStringSync(), contains('Code &rarr; tables'));
     });
 
+    test(
+      'test call sites do not fail the run unless --include-tests',
+      () async {
+        final dir = '${tmp.path}/tests_only';
+        QueryReportCollector(dir).add(
+          QueryReport(
+            sql: _scanItems,
+            plan: const [PlanRow(id: 2, parent: 0, detail: 'SCAN items')],
+            issues: const [
+              QueryIssue(kind: IssueKind.fullScan, table: 'items', detail: ''),
+            ],
+            callSite: 'main (test/items_test.dart 4:2)',
+          ),
+        );
+        final appOnly = await cli(['report', dir, '--fail']);
+        expect(appOnly.code, 0);
+        expect(appOnly.err, contains('1 from test code only (not counted)'));
+        expect(appOnly.out, contains('## From test code only (not counted)'));
+
+        final all = await cli(['report', dir, '--fail', '--include-tests']);
+        expect(all.code, 1);
+      },
+    );
+
     test('--format json is versioned and has a summary', () async {
       final r = await cli(['report', reports, '--format', 'json']);
       final json = jsonDecode(r.out) as Map<String, Object?>;
@@ -77,10 +101,13 @@ void main() {
         'newStatements': 1,
         'knownStatements': 0,
         'cleanStatements': 0,
+        'testStatements': 0,
         'newIssuesByKind': {'fullScan': 1, 'tempBTree': 0, 'automaticIndex': 0},
         'tablesWithNewIssues': ['items'],
         'suggestedIndexes': 1,
         'tables': 3,
+        'tablesNotChecked': ['statuses', 'tags'],
+        'tablesOnlyWritten': <String>[],
       });
       expect(json.keys, [
         'version',
@@ -88,6 +115,7 @@ void main() {
         'newIssues',
         'knownIssues',
         'cleanStatements',
+        'testStatements',
         'suggestedIndexes',
         'schema',
       ]);
@@ -245,6 +273,86 @@ void main() {
       final out = '${tmp.path}/schema.html';
       expect((await cli(['schema', dbFile, '-o', out])).code, 0);
       expect(File(out).readAsStringSync(), startsWith('<!DOCTYPE html>'));
+    });
+
+    group('explain --with-index', () {
+      const sql = 'SELECT * FROM steps WHERE recipe_id = ?';
+      const index = 'CREATE INDEX steps_recipe_id ON steps (recipe_id)';
+
+      test('shows the plan before and after, side by side', () async {
+        final r = await cli([
+          'explain',
+          dbFile,
+          sql,
+          '--with-index',
+          index,
+          '--fail',
+        ]);
+        expect(r.code, 0);
+        final lines = r.out.split('\n');
+        expect(lines.first, matches(RegExp(r'^Before +After \(with 1 new')));
+        expect(r.out, contains('SCAN steps'));
+        expect(
+          r.out,
+          contains('SEARCH steps USING INDEX steps_recipe_id (recipe_id=?)'),
+        );
+        expect(
+          lines.firstWhere((l) => l.startsWith('Issue')),
+          matches(RegExp(r'^Issue: fullScan on steps +OK: no issues$')),
+        );
+        // The file itself is untouched.
+        final db = sqlite3.open(dbFile);
+        addTearDown(db.close);
+        expect(
+          db.select("SELECT name FROM sqlite_master WHERE type = 'index'"),
+          hasLength(1),
+        );
+      });
+
+      test('--fail when the plan still has issues after', () async {
+        final r = await cli([
+          'explain',
+          dbFile,
+          sql,
+          '--with-index',
+          'CREATE INDEX steps_created ON steps (created)',
+          '--fail',
+        ]);
+        expect(r.code, 1);
+        expect(r.out, contains('Still suggested: CREATE INDEX'));
+      });
+
+      test('-f json has before and after', () async {
+        final r = await cli([
+          'explain',
+          dbFile,
+          sql,
+          '--with-index',
+          index,
+          '-f',
+          'json',
+        ]);
+        final json = jsonDecode(r.out) as Map<String, Object?>;
+        expect(json.keys, ['version', 'sql', 'withIndex', 'before', 'after']);
+        final before = json['before']! as Map<String, Object?>;
+        final after = json['after']! as Map<String, Object?>;
+        expect(before['issues'], hasLength(1));
+        expect(before['suggestedIndexes'], hasLength(1));
+        expect(after['issues'], isEmpty);
+        expect(json['withIndex'], [index]);
+      });
+
+      test('a bad statement is a data error', () async {
+        final r = await cli([
+          'explain',
+          dbFile,
+          sql,
+          '--with-index',
+          'CREATE INDEX x ON nope (a)',
+        ]);
+        expect(r.code, 65);
+        expect(r.err, contains('--with-index'));
+      });
     });
 
     test('explain: an indexed lookup is OK', () async {

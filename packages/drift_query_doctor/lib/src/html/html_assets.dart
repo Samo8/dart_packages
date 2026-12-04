@@ -52,18 +52,38 @@ button:hover { border-color: var(--hot); }
 .zoom button { min-width: 30px; }
 .toggle { display: inline-flex; gap: 4px; align-items: center; }
 .legend {
-  display: flex; gap: 14px; align-items: center; padding: 4px 10px;
-  border-bottom: 1px solid var(--line); color: var(--muted);
+  padding: 4px 10px; border-bottom: 1px solid var(--line); color: var(--muted);
 }
-.legend i {
-  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
-  margin-right: 5px; vertical-align: -1px;
+.legend summary { cursor: pointer; }
+.legend ul { margin: 6px 0 4px; padding-left: 18px; line-height: 1.9; }
+body.schema .r-only { display: none; }
+.sw {
+  display: inline-block; width: 12px; height: 10px; border-radius: 2px;
+  margin: 0 4px 0 6px; vertical-align: -1px; box-sizing: border-box;
+  border: 2px solid var(--line); background: var(--card);
 }
-i.k-fullScan, .kind.k-fullScan { background: var(--fullScan); }
-i.k-tempBTree, .kind.k-tempBTree { background: var(--tempBTree); }
-i.k-automaticIndex, .kind.k-automaticIndex { background: var(--automaticIndex); }
-i.k-clean, .kind.k-clean { background: var(--clean); }
-#counts { margin-left: auto; }
+.sw.k-fullScan { border-color: var(--fullScan); }
+.sw.k-tempBTree { border-color: var(--tempBTree); }
+.sw.k-automaticIndex { border-color: var(--automaticIndex); }
+.sw.k-clean { border-color: var(--clean); }
+.sw.k-writes { border: 2px dashed var(--fk); }
+.sw.k-unchecked { border-color: var(--line); background: var(--head); opacity: .6; }
+.sw.row { border: 0; width: 22px; background: color-mix(in srgb, var(--fullScan) 30%, transparent); }
+.ln { display: inline-block; width: 24px; border-top: 2px solid var(--edge); vertical-align: 3px; margin: 0 4px; }
+.ln.dashed { border-top-style: dashed; }
+.bdg { font: 700 9px system-ui, sans-serif; border: 1px solid; border-radius: 3px; padding: 0 3px; }
+.bdg.b-PK { color: var(--pk); } .bdg.b-FK { color: var(--fk); } .bdg.b-IDX { color: var(--idx); }
+.tag {
+  display: inline-block; border: 1px solid var(--muted); color: var(--muted);
+  border-radius: 3px; padding: 0 4px; margin-right: 4px; font: 700 10px system-ui, sans-serif;
+}
+.kind.k-fullScan { background: var(--fullScan); }
+.kind.k-tempBTree { background: var(--tempBTree); }
+.kind.k-automaticIndex { background: var(--automaticIndex); }
+.kind.k-clean { background: var(--clean); }
+.kind.k-write { background: var(--fk); }
+#counts { margin-left: 12px; }
+#panel details.test { opacity: .75; }
 main { position: relative; flex: 1; min-height: 0; display: flex; }
 .view {
   display: block; flex: 1; width: 100%; height: 100%; touch-action: none;
@@ -86,6 +106,8 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 .card.k-tempBTree .bg { stroke: var(--tempBTree); stroke-width: 2; }
 .card.k-automaticIndex .bg { stroke: var(--automaticIndex); stroke-width: 2; }
 .card.k-clean .bg { stroke: var(--clean); }
+.card.k-writes .bg { stroke: var(--fk); stroke-dasharray: 5 3; }
+.card.k-unchecked { opacity: .55; }
 .card.k-fullScan .head { fill: color-mix(in srgb, var(--fullScan) 22%, var(--card)); }
 .card.k-tempBTree .head { fill: color-mix(in srgb, var(--tempBTree) 22%, var(--card)); }
 .card.k-automaticIndex .head { fill: color-mix(in srgb, var(--automaticIndex) 22%, var(--card)); }
@@ -147,7 +169,7 @@ main { position: relative; flex: 1; min-height: 0; display: flex; }
 #tip {
   position: fixed; pointer-events: none; z-index: 9; max-width: 60vw;
   background: var(--text); color: var(--bg); padding: 3px 7px; border-radius: 4px;
-  font: 12px ui-monospace, Menlo, Consolas, monospace;
+  font: 12px ui-monospace, Menlo, Consolas, monospace; white-space: pre;
 }
 ''';
 
@@ -162,11 +184,11 @@ const htmlJs = r'''
   var KINDS = ['fullScan', 'automaticIndex', 'tempBTree'];
   var KIND_TEXT = {
     fullScan: 'full scan', automaticIndex: 'automatic index',
-    tempBTree: 'temp B-tree', clean: 'clean'
+    tempBTree: 'temp B-tree', clean: 'clean', write: 'write'
   };
   var tables = new Map(D.tables.map(function (t) { return [t.name, t]; }));
   var report = D.mode === 'report';
-  var hideTests = false;
+  var includeTests = !!D.includeTests;
 
   function $(id) { return document.getElementById(id); }
   function svg(name, attrs, parent, text) {
@@ -192,8 +214,10 @@ const htmlJs = r'''
     for (var i = 0; i < KINDS.length; i++) if (kinds.has(KINDS[i])) return KINDS[i];
     return null;
   }
+  // The statements that colour tables and count: app call sites, plus
+  // test ones when the toggle is on.
   function visible() {
-    return D.statements.filter(function (s) { return !(hideTests && s.test); });
+    return D.statements.filter(function (s) { return includeTests || !s.test; });
   }
   // The issue kinds [s] has on [table]; a sort names no table, so it counts
   // for every table the statement reads.
@@ -212,9 +236,18 @@ const htmlJs = r'''
     tip.hidden = false;
     moveTip(e);
   }
+  // Next to the cursor, flipped left or up near the window's edges.
   function moveTip(e) {
-    tip.style.left = (e.clientX + 14) + 'px';
-    tip.style.top = (e.clientY + 14) + 'px';
+    var w = tip.offsetWidth, ht = tip.offsetHeight, x = e.clientX + 14, y = e.clientY + 14;
+    if (x + w > window.innerWidth - 4) x = Math.max(4, e.clientX - 14 - w);
+    if (y + ht > window.innerHeight - 4) y = Math.max(4, e.clientY - 14 - ht);
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+  }
+  function tipOn(el, text) {
+    el.addEventListener('pointerenter', function (e) { showTip(text, e); });
+    el.addEventListener('pointermove', moveTip);
+    el.addEventListener('pointerleave', hideTip);
   }
   function hideTip() { tip.hidden = true; }
 
@@ -364,11 +397,14 @@ const htmlJs = r'''
         d: 'M0,' + r + ' a' + r + ',' + r + ' 0 0 1 ' + r + ',-' + r + ' H' + (t.w - r) +
           ' a' + r + ',' + r + ' 0 0 1 ' + r + ',' + r + ' V' + hh + ' H0 Z'
       }, g);
-      var idx = t.indexes.map(function (i) { return i.name + ' (' + i.columns.join(', ') + ')'; });
-      svg('title', {}, g, t.name + (idx.length ? '\nindexes: ' + idx.join(', ') : ''));
+      var idx = t.indexes.map(function (i) { return '  ' + i.name + ' (' + i.columns.join(', ') + ')'; });
       svg('text', { 'class': 'tname', x: M.padding, y: 18 }, g, t.name);
       svg('text', { 'class': 'count', x: t.w - M.padding, y: 18, 'text-anchor': 'end' }, g,
         String(t.rows.length));
+      // On top of the header text, so the whole header shows the tooltip.
+      var head = svg('rect', { 'class': 'hit', x: 0, y: 0, width: t.w, height: hh, fill: 'transparent' }, g);
+      tipOn(head, t.name + ', ' + t.rows.length + ' columns' +
+        (idx.length ? '\nIndexes:\n' + idx.join('\n') : '\nNo indexes'));
       var rows = new Map();
       t.rows.forEach(function (row, i) {
         var y = hh + i * M.rowHeight;
@@ -376,7 +412,7 @@ const htmlJs = r'''
         rows.set(row.name, svg('rect', {
           'class': 'rowbg', x: 1, y: y, width: t.w - 2, height: M.rowHeight
         }, rg));
-        if (row.indexes.length) svg('title', {}, rg, 'indexes: ' + row.indexes.join(', '));
+        if (row.indexes.length) tipOn(rg, 'Indexes:\n' + row.indexes.map(function (n) { return '  ' + n; }).join('\n'));
         svg('text', { x: M.padding, y: y + 14 }, rg, row.name);
         svg('text', {
           'class': 'type', x: M.padding + (row.name.length + 1) * M.charWidth, y: y + 14
@@ -611,24 +647,29 @@ const htmlJs = r'''
   function overlay() {
     if (!report) return;
     var vis = visible();
-    var tableKinds = new Map(), touched = new Set(), colKinds = new Map();
+    var tableKinds = new Map(), touched = new Set(), written = new Set(), colKinds = new Map();
     function add(map, key, kinds) {
       var s = map.get(key) || new Set();
       kinds.forEach(function (k) { s.add(k); });
       map.set(key, s);
     }
     vis.forEach(function (s) {
-      s.tables.forEach(function (t) { touched.add(t); add(tableKinds, t, kindsOn(s, t)); });
+      s.tables.forEach(function (t) {
+        (s.checked ? touched : written).add(t);
+        add(tableKinds, t, kindsOn(s, t));
+      });
       s.suggestions.forEach(function (sg) {
         var kinds = kindsOn(s, sg.table);
         sg.columns.forEach(function (c) { add(colKinds, sg.table + '.' + c, kinds); });
       });
     });
     cards.forEach(function (g, name) {
-      KINDS.concat(['clean']).forEach(function (k) { g.classList.remove('k-' + k); });
+      KINDS.concat(['clean', 'writes', 'unchecked']).forEach(function (k) { g.classList.remove('k-' + k); });
       var k = worst(tableKinds.get(name) || new Set());
       if (k) g.classList.add('k-' + k);
       else if (touched.has(name)) g.classList.add('k-clean');
+      else if (written.has(name)) g.classList.add('k-writes');
+      else g.classList.add('k-unchecked');
       rowEls.get(name).forEach(function (rect, col) {
         KINDS.forEach(function (kk) { rect.classList.remove('k-' + kk); });
         var ck = worst(colKinds.get(name + '.' + col) || new Set());
@@ -638,8 +679,10 @@ const htmlJs = r'''
     var flagged = 0;
     tableKinds.forEach(function (s) { if (s.size) flagged++; });
     var withIssues = vis.filter(function (s) { return s.issues.length; }).length;
-    $('counts').textContent = vis.length + ' statements, ' + withIssues + ' with issues, ' +
-      flagged + ' of ' + D.tables.length + ' tables flagged';
+    var tests = D.statements.length - vis.length;
+    $('counts').textContent = flagged + ' of ' + D.tables.length + ' tables flagged, ' +
+      withIssues + ' of ' + vis.length + ' statements with issues' +
+      (tests ? ' (' + tests + ' from test code not counted)' : '');
   }
 
   // ---- Side panel -------------------------------------------------------------
@@ -656,7 +699,10 @@ const htmlJs = r'''
 
   function statementBlock(s, open) {
     var kinds = new Set(s.issues.map(function (i) { return i.kind; }));
-    var tags = kinds.size ? Array.from(kinds).map(kindTag) : [kindTag('clean')];
+    var tags = kinds.size ? Array.from(kinds).map(kindTag)
+      : [kindTag(s.checked ? 'clean' : 'write')];
+    if (s.test) tags.unshift(h('span', { 'class': 'tag', text: 'test' }));
+    var counted = includeTests || !s.test;
     var sql = s.sql.replace(/\s+/g, ' ');
     var d = h('details', {}, [
       h('summary', {}, tags.concat([
@@ -666,25 +712,29 @@ const htmlJs = r'''
       h('h4', { text: 'SQL' }), h('pre', { text: s.sql }),
       h('h4', { text: 'Plan' }), h('pre', { text: s.plan || '(none)' }),
       h('h4', { text: 'Call site' }), h('pre', { text: s.callSite || 'unknown' }),
-      s.suggestions.length ? h('h4', { text: 'Suggested index' }) : null,
-      s.suggestions.length ? h('pre', {
+      s.suggestions.length && counted ? h('h4', { text: 'Suggested index' }) : null,
+      s.suggestions.length && counted ? h('pre', {
         text: s.suggestions.map(function (x) {
-          return (x.candidate ? '-- candidate: check how selective the columns are\n' : '') + x.sql;
+          return (x.lowValue ? '-- low value: ' + x.lowValue + '\n'
+            : x.candidate ? '-- candidate: check how selective the columns are\n' : '') + x.sql;
         }).join('\n')
-      }) : null
+      }) : null,
+      s.test && !counted ? h('p', { 'class': 'muted',
+        text: 'Run from test code: not counted, no index suggested.' }) : null
     ]);
+    if (s.test) d.className = 'test';
     if (open) d.open = true;
     return d;
   }
 
   function statementsSection(list, title) {
     var out = [h('h3', { text: title + ' (' + list.length + ')' })];
-    if (!list.length) out.push(h('p', { 'class': 'muted', text: hideTests
-      ? 'None outside test/.' : 'None recorded.' }));
+    if (!list.length) out.push(h('p', { 'class': 'muted', text: 'None recorded.' }));
     var opened = 0;
-    list.slice().sort(function (a, b) { return b.issues.length - a.issues.length; })
+    function rank(s) { return (includeTests || !s.test ? 0 : 100) - s.issues.length; }
+    list.slice().sort(function (a, b) { return rank(a) - rank(b); })
       .forEach(function (s) {
-        out.push(statementBlock(s, s.issues.length > 0 && opened++ < 2));
+        out.push(statementBlock(s, s.issues.length > 0 && (includeTests || !s.test) && opened++ < 2));
       });
     return out;
   }
@@ -719,7 +769,7 @@ const htmlJs = r'''
       })));
     }
     if (report) {
-      parts = parts.concat(statementsSection(visible().filter(function (s) {
+      parts = parts.concat(statementsSection(D.statements.filter(function (s) {
         return s.tables.indexOf(name) >= 0;
       }), 'Statements'));
     }
@@ -727,7 +777,7 @@ const htmlJs = r'''
   }
 
   function openFile(file) {
-    showPanel([h('h2', { text: file })].concat(statementsSection(visible().filter(function (s) {
+    showPanel([h('h2', { text: file })].concat(statementsSection(D.statements.filter(function (s) {
       return (s.file || '(unknown call site)') === file;
     }), 'Statements')));
   }
@@ -854,8 +904,9 @@ const htmlJs = r'''
   $('zoom-out').addEventListener('click', function () { current.zoomCenter(0.8); });
   $('zoom-fit').addEventListener('click', function () { current.fit(); });
   $('zoom-100').addEventListener('click', function () { current.actual(); });
-  $('hide-tests').addEventListener('change', function (e) {
-    hideTests = e.target.checked;
+  $('include-tests').checked = includeTests;
+  $('include-tests').addEventListener('change', function (e) {
+    includeTests = e.target.checked;
     overlay();
     if (codeDrawn) { drawCode(); }
     if (!panel.hidden && selected) openTable(selected.getAttribute('data-drag'));

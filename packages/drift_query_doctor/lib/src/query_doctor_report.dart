@@ -23,6 +23,8 @@ class QueryDoctorReport {
     required this.reports,
     this.links = const {},
     this.baseline,
+    this.includeTests = false,
+    this.allowTables = const {},
   });
 
   /// The version of the [toJson] shape. It changes only when a field is
@@ -36,11 +38,62 @@ class QueryDoctorReport {
   /// recorded with `recordAll`, clean ones.
   final List<QueryReport> reports;
 
-  /// Statements without issues, as recorded with `recordAll`.
-  List<QueryReport> get cleanReports => [
+  /// Whether statements run from test code ([QueryReport.isTestCallSite])
+  /// count. By default they don't: they are listed apart as [testReports],
+  /// and never flag a table, add a suggestion or fail a run.
+  final bool includeTests;
+
+  /// Tables that may be scanned: never given a suggested index.
+  final Set<String> allowTables;
+
+  /// The statements that count: from app code, or all with [includeTests].
+  List<QueryReport> get countedReports => [
     for (final r in reports)
+      if (includeTests || !r.isTestCallSite) r,
+  ];
+
+  /// Statements run from test code, listed apart unless [includeTests].
+  List<QueryReport> get testReports => [
+    if (!includeTests)
+      for (final r in reports)
+        if (r.isTestCallSite) r,
+  ];
+
+  /// Counted statements without issues, as recorded with `recordAll`.
+  List<QueryReport> get cleanReports => [
+    for (final r in countedReports)
       if (r.issues.isEmpty) r,
   ];
+
+  /// Schema tables that no counted statement read with a plan: no `SELECT`,
+  /// `UPDATE` or `DELETE` was checked against them. Includes
+  /// [tablesOnlyWritten]. Without `recordAll`, clean reads are not recorded,
+  /// so this is every table without issues.
+  List<String> get tablesNotChecked {
+    final checked = {
+      for (final r in countedReports)
+        if (r.isChecked) ...r.tables,
+      for (final r in countedReports)
+        for (final i in r.issues) ?i.table,
+    };
+    return [
+      for (final t in schema.tables)
+        if (!checked.contains(t.name)) t.name,
+    ];
+  }
+
+  /// [tablesNotChecked] that counted code wrote to (an `INSERT`, recorded
+  /// with `recordAll`), so only writes were seen.
+  List<String> get tablesOnlyWritten {
+    final written = {
+      for (final r in countedReports)
+        if (!r.isChecked && r.isWrite) ...r.tables,
+    };
+    return [
+      for (final t in tablesNotChecked)
+        if (written.contains(t)) t,
+    ];
+  }
 
   /// Convention joins to draw in the diagram; see [SchemaMap.toMermaid].
   final Map<String, String> links;
@@ -61,7 +114,7 @@ class QueryDoctorReport {
   List<QueryReport> _split({required bool accepted}) {
     final b = baseline;
     return [
-      for (final r in reports)
+      for (final r in countedReports)
         ?r.where((i) => (b?.accepts(r.sql, i) ?? false) == accepted),
     ];
   }
@@ -82,19 +135,43 @@ class QueryDoctorReport {
 
   /// Indexes that would likely remove the issues in [newReports]: firm ones
   /// from automatic indexes first, then candidates read from `WHERE` /
-  /// `ORDER BY`. Columns that an existing index already starts with are left
-  /// out.
+  /// `ORDER BY`, then low-value candidates. Columns that an existing index
+  /// already starts with are left out, and so is a suggestion whose columns
+  /// start another one on the same table: the longer index serves both.
   List<IndexSuggestion> get suggestedIndexes {
     final all = {for (final r in newReports) ...suggestionsFor(r)}.toList();
+    bool prefixOfAnother(IndexSuggestion s) => all.any(
+      (o) =>
+          !identical(o, s) &&
+          o.table == s.table &&
+          o.lowValue == null &&
+          o.columns.length > s.columns.length &&
+          _startsWith(o.columns, s.columns),
+    );
+    final kept = [
+      for (final s in all)
+        if (!prefixOfAnother(s)) s,
+    ];
     return [
-      ...all.where((s) => !s.candidate),
-      ...all.where((s) => s.candidate),
+      ...kept.where((s) => !s.candidate),
+      ...kept.where((s) => s.candidate && s.lowValue == null),
+      ...kept.where((s) => s.candidate && s.lowValue != null),
     ];
   }
 
+  static bool _startsWith(List<String> list, List<String> prefix) {
+    for (var i = 0; i < prefix.length; i++) {
+      if (list[i] != prefix[i]) return false;
+    }
+    return true;
+  }
+
   /// Suggestions for one statement, leaving out ones an existing index
-  /// already covers.
+  /// already covers and tables in [allowTables]. A candidate on a `BOOLEAN`
+  /// column, or on the only column of a tiny table (a primary key plus one
+  /// column), is marked [IndexSuggestion.lowValue].
   List<IndexSuggestion> suggestionsFor(QueryReport report) {
+    final tables = {for (final t in schema.tables) t.name: t};
     final existing = {
       for (final t in schema.tables)
         for (final i in t.indexes) '${t.name}(${i.columns.join(',')}',
@@ -104,9 +181,32 @@ class QueryDoctorReport {
       return existing.any((e) => e == prefix || e.startsWith('$prefix,'));
     }
 
+    IndexSuggestion mark(IndexSuggestion s) {
+      final table = tables[s.table];
+      if (!s.candidate || table == null) return s;
+      final types = {
+        for (final c in table.columns) c.name: c.type.toUpperCase(),
+      };
+      for (final c in s.columns) {
+        if (types[c]?.startsWith('BOOL') ?? false) {
+          return s.markLowValue('boolean column $c');
+        }
+      }
+      final data = [
+        for (final c in table.columns)
+          if (c.primaryKey == 0) c.name,
+      ];
+      if (data.length == 1 &&
+          s.columns.length == 1 &&
+          s.columns[0] == data[0]) {
+        return s.markLowValue('only column of a tiny table');
+      }
+      return s;
+    }
+
     return [
       for (final s in IndexSuggestion.forReport(report))
-        if (!covered(s)) s,
+        if (!covered(s) && !allowTables.contains(s.table)) mark(s),
     ];
   }
 
@@ -118,6 +218,7 @@ class QueryDoctorReport {
       'newStatements': news.length,
       'knownStatements': knownReports.length,
       'cleanStatements': cleanReports.length,
+      'testStatements': testReports.length,
       'newIssuesByKind': {
         for (final kind in IssueKind.values)
           kind.name: newIssues.where((i) => i.kind == kind).length,
@@ -126,6 +227,8 @@ class QueryDoctorReport {
         ..sort(),
       'suggestedIndexes': suggestedIndexes.length,
       'tables': schema.tables.length,
+      'tablesNotChecked': tablesNotChecked,
+      'tablesOnlyWritten': tablesOnlyWritten,
     };
   }
 
@@ -139,6 +242,7 @@ class QueryDoctorReport {
       for (final r in cleanReports)
         {'sql': r.sql, 'callSite': r.callSite, 'tables': r.tables},
     ],
+    'testStatements': [for (final r in testReports) r.toJson()],
     'suggestedIndexes': [for (final s in suggestedIndexes) s.toJson()],
     'schema': schema.toJson(),
   };
@@ -177,6 +281,30 @@ class QueryDoctorReport {
       );
     }
     out.writeln('.');
+    final tests = testReports.where((r) => r.issues.isNotEmpty).toList();
+    if (tests.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln(
+          '${plural(tests.length, 'statement')} with issues ran only from '
+          'test code; they are listed at the end and not counted. Pass '
+          '--include-tests to count them.',
+        );
+    }
+    final notChecked = tablesNotChecked;
+    final onlyWritten = tablesOnlyWritten.toSet();
+    if (cleanReports.isNotEmpty && notChecked.isNotEmpty) {
+      String names(Iterable<String> t) => t.map((n) => '`$n`').join(', ');
+      final unread = notChecked.where((t) => !onlyWritten.contains(t));
+      out
+        ..writeln()
+        ..writeln(
+          'Not checked (no statement read them): '
+          '${unread.isEmpty ? 'none' : names(unread)}.'
+          '${onlyWritten.isEmpty ? '' : ' Only writes seen: '
+                    '${names(onlyWritten)}.'}',
+        );
+    }
 
     if (schema.tables.isNotEmpty) {
       out
@@ -234,7 +362,7 @@ class QueryDoctorReport {
         ..writeln('## Suggested indexes')
         ..writeln()
         ..writeln('```sql');
-      var candidates = false;
+      var candidates = false, low = false;
       for (final s in indexes) {
         if (s.candidate && !candidates) {
           candidates = true;
@@ -243,7 +371,11 @@ class QueryDoctorReport {
             'the columns are first.',
           );
         }
-        out.writeln(s.sql);
+        if (s.lowValue != null && !low) {
+          low = true;
+          out.writeln('-- Low value: probably not worth an index.');
+        }
+        out.writeln(s.lowValue == null ? s.sql : '${s.sql} -- ${s.lowValue}');
       }
       out.writeln('```');
     }
@@ -264,6 +396,19 @@ class QueryDoctorReport {
       out
         ..writeln()
         ..writeln('</details>');
+    }
+    if (tests.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('## From test code only (not counted)')
+        ..writeln();
+      for (final r in tests) {
+        final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
+        out.writeln(
+          '- $kinds: `${r.sql}`'
+          '${r.callSite == null ? '' : ' at `${r.callSite}`'}',
+        );
+      }
     }
     return out.toString();
   }

@@ -132,10 +132,21 @@ class ExplainCommand extends Command<int> {
         allowed: ['text', 'json'],
         defaultsTo: 'text',
       )
+      ..addMultiOption(
+        'with-index',
+        help:
+            'A CREATE INDEX (or any statement) to apply to an in-memory copy '
+            'of the file first; repeatable. Shows the plan before and after. '
+            'The file itself is never changed.',
+        valueHelp: 'sql',
+        splitCommas: false,
+      )
       ..addFlag(
         'fail',
         negatable: false,
-        help: 'Exit with code 1 if the statement has issues.',
+        help:
+            'Exit with code 1 if the statement has issues (with --with-index: '
+            'if it still has issues after).',
       );
     addFilterOptions();
   }
@@ -162,62 +173,149 @@ class ExplainCommand extends Command<int> {
     expectPositionals(2);
     if (sql == '-') sql = await stdin.transform(utf8.decoder).join();
     sql = sql.trim();
+    final withIndex = argResults!.multiOption('with-index');
+    final json = argResults!.option('format') == 'json';
 
     final db = _open(path);
+    Database? copy;
     try {
-      final List<PlanRow> plan;
-      try {
-        final stmt = db.prepare('EXPLAIN QUERY PLAN $sql');
-        try {
-          plan = [
-            for (final row in stmt.select(
-              List<Object?>.filled(stmt.parameterCount, null),
-            ))
-              PlanRow.fromMap(row),
-          ];
-        } finally {
-          stmt.close();
+      final before = await _explain(db, sql);
+      if (withIndex.isEmpty) {
+        if (json) {
+          _out.writeln(
+            _json.convert({
+              'version': 1,
+              ...before.report.toJson()..remove('callSite'),
+              'suggestedIndexes': [
+                for (final s in before.suggestions) s.toJson(),
+              ],
+            }),
+          );
+        } else {
+          final r = before.report;
+          _out
+            ..writeln(r.issues.isEmpty ? 'OK: no issues.' : r.toString())
+            ..writeln(r.issues.isEmpty ? 'Plan:\n${_indent(r.planText)}' : '');
+          for (final s in before.suggestions) {
+            _out.writeln(s);
+          }
         }
-      } on SqliteException catch (e) {
-        throw CliError(ExitCode.data, 'sqlite: ${e.message}');
+        return _failIf(before.report.issues.isNotEmpty);
       }
 
-      final tables = {for (final t in (await _readSchema(db)).tables) t.name};
-      final issues = PlanAnalyzer(
-        knownTables: tables,
-      ).analyze(plan, sql: sql).where(keeps).toList();
-      final report = QueryReport(sql: sql, plan: plan, issues: issues);
-      final suggestions = issues.isEmpty
-          ? const <IndexSuggestion>[]
-          : IndexSuggestion.forReport(report);
-
-      if (argResults!.option('format') == 'json') {
+      copy = sqlite3.copyIntoMemory(db);
+      for (final statement in withIndex) {
+        try {
+          copy.execute(statement);
+        } on SqliteException catch (e) {
+          throw CliError(
+            ExitCode.data,
+            'sqlite: ${e.message} in --with-index "$statement"',
+          );
+        }
+      }
+      final after = await _explain(copy, sql);
+      if (json) {
+        Map<String, Object?> side(_Explained e) => {
+          'plan': e.report.toJson()['plan'],
+          'issues': e.report.toJson()['issues'],
+          'suggestedIndexes': [for (final s in e.suggestions) s.toJson()],
+        };
         _out.writeln(
           _json.convert({
             'version': 1,
-            ...report.toJson()..remove('callSite'),
-            'suggestedIndexes': [for (final s in suggestions) s.toJson()],
+            'sql': sql,
+            'withIndex': withIndex,
+            'before': side(before),
+            'after': side(after),
           }),
         );
       } else {
-        _out
-          ..writeln(issues.isEmpty ? 'OK: no issues.' : report.toString())
-          ..writeln(issues.isEmpty ? 'Plan:\n${_indent(report.planText)}' : '');
-        for (final s in suggestions) {
-          _out.writeln(s);
+        _out.write(_sideBySide(before.report, after.report, withIndex.length));
+        for (final s in after.suggestions) {
+          _out.writeln('Still suggested: $s');
         }
       }
-
-      if (argResults!.flag('fail') && issues.isNotEmpty) {
-        _err.writeln('Failing: the statement has issues.');
-        return ExitCode.issues;
-      }
-      return ExitCode.ok;
+      return _failIf(after.report.issues.isNotEmpty);
     } finally {
+      copy?.close();
       db.close();
     }
+  }
+
+  int _failIf(bool issues) {
+    if (argResults!.flag('fail') && issues) {
+      _err.writeln('Failing: the statement has issues.');
+      return ExitCode.issues;
+    }
+    return ExitCode.ok;
+  }
+
+  Future<_Explained> _explain(Database db, String sql) async {
+    final List<PlanRow> plan;
+    try {
+      final stmt = db.prepare('EXPLAIN QUERY PLAN $sql');
+      try {
+        plan = [
+          for (final row in stmt.select(
+            List<Object?>.filled(stmt.parameterCount, null),
+          ))
+            PlanRow.fromMap(row),
+        ];
+      } finally {
+        stmt.close();
+      }
+    } on SqliteException catch (e) {
+      throw CliError(ExitCode.data, 'sqlite: ${e.message}');
+    }
+
+    final tables = {for (final t in (await _readSchema(db)).tables) t.name};
+    final issues = PlanAnalyzer(
+      knownTables: tables,
+    ).analyze(plan, sql: sql).where(keeps).toList();
+    final report = QueryReport(sql: sql, plan: plan, issues: issues);
+    return (
+      report: report,
+      suggestions: issues.isEmpty
+          ? const <IndexSuggestion>[]
+          : [
+              for (final s in IndexSuggestion.forReport(report))
+                if (!allowTables.contains(s.table)) s,
+            ],
+    );
+  }
+
+  /// Two columns: the plan and issues before, and after the `--with-index`
+  /// statements.
+  static String _sideBySide(QueryReport before, QueryReport after, int n) {
+    List<String> column(String title, QueryReport r) => [
+      title,
+      '-' * title.length,
+      ...r.planText.split('\n'),
+      '',
+      if (r.issues.isEmpty)
+        'OK: no issues'
+      else
+        for (final i in r.issues)
+          'Issue: ${i.kind.name}${i.table == null ? '' : ' on ${i.table}'}',
+    ];
+    final left = column('Before', before);
+    final right = column(
+      'After (with $n new statement${n == 1 ? '' : 's'})',
+      after,
+    );
+    final width = left.fold(0, (w, l) => l.length > w ? l.length : w) + 4;
+    final out = StringBuffer();
+    for (var i = 0; i < left.length || i < right.length; i++) {
+      final l = i < left.length ? left[i] : '';
+      final r = i < right.length ? right[i] : '';
+      out.writeln('${l.padRight(width)}$r'.trimRight());
+    }
+    return out.toString();
   }
 
   static String _indent(String text) =>
       text.split('\n').map((l) => '  $l').join('\n');
 }
+
+typedef _Explained = ({QueryReport report, List<IndexSuggestion> suggestions});

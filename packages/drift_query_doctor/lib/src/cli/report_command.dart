@@ -51,6 +51,14 @@ class ReportCommand extends Command<int> {
         help: 'Write every current issue to --baseline, accepting them all.',
       )
       ..addFlag(
+        'include-tests',
+        negatable: false,
+        help:
+            'Count statements run from test code (test/, '
+            'integration_test/, *_test.dart). By default they are listed '
+            'apart and never flag a table, add a suggestion or fail the run.',
+      )
+      ..addFlag(
         'fail',
         negatable: false,
         help:
@@ -116,6 +124,8 @@ class ReportCommand extends Command<int> {
       reports: reports,
       links: links,
       baseline: baseline,
+      includeTests: args.flag('include-tests'),
+      allowTables: allowTables,
     );
 
     final outPath = args.option('out');
@@ -144,11 +154,13 @@ class ReportCommand extends Command<int> {
 
     final news = report.newReports.length;
     final known = report.knownReports.length;
+    final tests = report.testReports.where((r) => r.issues.isNotEmpty).length;
     _err.writeln(
       [
         'drift_query_doctor: $news new statement${news == 1 ? '' : 's'} with '
             'issues',
         if (baseline != null) ', $known known',
+        if (tests > 0) ', $tests from test code only (not counted)',
         if (outPath != null) '. Wrote $outPath',
         '.',
       ].join(),

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 import 'package:stack_trace/stack_trace.dart';
 
+import 'call_site.dart';
 import 'plan_analyzer.dart';
 
 /// Settings for [QueryDoctor].
@@ -15,6 +18,7 @@ class QueryDoctorOptions {
     this.allowTables = const {},
     this.checkWrites = true,
     this.callSitePackage,
+    this.skipFrames = const [],
     this.onIssue,
     this.onQuery,
   });
@@ -34,6 +38,12 @@ class QueryDoctorOptions {
   /// helper still points at the app code that asked for it.
   final String? callSitePackage;
 
+  /// Stack frames whose location contains any of these are never the call
+  /// site, e.g. `'test/helpers/database/'` for a helper that only opens the
+  /// database. Frames of drift, this package and the test frameworks are
+  /// always skipped.
+  final List<String> skipFrames;
+
   /// Called once per distinct SQL statement that has issues. Defaults to
   /// printing [QueryReport.toString].
   final void Function(QueryReport report)? onIssue;
@@ -42,6 +52,10 @@ class QueryDoctorOptions {
   /// A clean statement has empty [QueryReport.issues]. Use it to record
   /// which code reads which tables, e.g. with a `QueryReportCollector`
   /// made with `recordAll: true`.
+  ///
+  /// `INSERT` statements are passed here too, without a plan (there is
+  /// nothing to explain), with the table they write; see
+  /// [QueryReport.isWrite].
   final void Function(QueryReport report)? onQuery;
 }
 
@@ -130,6 +144,26 @@ class QueryReport {
 
   static final _file = RegExp(r'\(([^ ()]+\.dart)');
 
+  /// Whether the call site is test code: under `test/` or
+  /// `integration_test/`, or a `*_test.dart` file. Reports count app call
+  /// sites first, so a scan only a test helper makes does not flag a table.
+  bool get isTestCallSite {
+    final file = callSiteFile;
+    return file != null && isTestFile(file);
+  }
+
+  /// Whether the statement writes: `INSERT`, `REPLACE`, `UPDATE`, `DELETE`.
+  bool get isWrite => _write.hasMatch(sql);
+
+  /// Whether the statement was explained: everything but an `INSERT`.
+  bool get isChecked => plan.isNotEmpty;
+
+  static final _write = RegExp(
+    r'^\s*(?:WITH\b.*?\)\s*)?(?:INSERT|REPLACE|UPDATE|DELETE)\b',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
   /// The plan as an indented tree, one row per line.
   String get planText {
     final depth = <int, int>{0: -1};
@@ -207,6 +241,60 @@ class QueryDoctor extends QueryInterceptor {
       : executor.runUpdate(statement, args);
 
   @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    final onQuery = options.onQuery;
+    if (onQuery != null &&
+        executor.dialect == SqlDialect.sqlite &&
+        !_ignored &&
+        _seen.add(statement)) {
+      // Nothing to explain: record which table code writes.
+      onQuery(
+        QueryReport(
+          sql: statement,
+          plan: const [],
+          issues: const [],
+          tables: [?insertTable(statement)],
+          callSite: _callSite(
+            Chain.forTrace(StackTrace.current),
+            options.callSitePackage,
+            options.skipFrames,
+          ),
+        ),
+      );
+    }
+    return executor.runInsert(statement, args);
+  }
+
+  /// The table an `INSERT` writes, e.g. `items` for
+  /// `INSERT OR REPLACE INTO "items" ...`.
+  static String? insertTable(String sql) {
+    final m = _insert.firstMatch(sql);
+    if (m == null) return null;
+    final name = m.group(1)!;
+    return name.startsWith('"')
+        ? name.substring(1, name.length - 1).replaceAll('""', '"')
+        : name;
+  }
+
+  static final _insert = RegExp(
+    r'\b(?:INSERT|REPLACE)\b(?:\s+OR\s+\w+)?\s+INTO\s+("(?:[^"]|"")+"|\w+)',
+    caseSensitive: false,
+  );
+
+  static final _ignoreKey = Object();
+
+  bool get _ignored => Zone.current[_ignoreKey] == true;
+
+  /// Runs [body] without checking or recording its statements, e.g. the
+  /// schema lookups of `QueryReportCollector.addSchema`.
+  static Future<T> unchecked<T>(Future<T> Function() body) =>
+      runZoned(body, zoneValues: {_ignoreKey: true});
+
+  @override
   Future<int> runDelete(
     QueryExecutor executor,
     String statement,
@@ -234,6 +322,7 @@ class QueryDoctor extends QueryInterceptor {
     if (executor.dialect != SqlDialect.sqlite ||
         // Another doctor's EXPLAIN, when two are stacked.
         _explain.hasMatch(sql) ||
+        _ignored ||
         !_seen.add(sql)) {
       return run();
     }
@@ -242,6 +331,7 @@ class QueryDoctor extends QueryInterceptor {
     final callSite = _callSite(
       Chain.forTrace(StackTrace.current),
       options.callSitePackage,
+      options.skipFrames,
     );
     return _check(executor, sql, args, callSite).then((_) => run());
   }
@@ -319,11 +409,17 @@ class QueryDoctor extends QueryInterceptor {
     'flutter_test',
   };
 
-  static String? _callSite(Chain chain, String? preferPackage) {
+  static String? _callSite(
+    Chain chain,
+    String? preferPackage,
+    List<String> skipFrames,
+  ) {
     final frames = [
       for (final trace in chain.traces)
         for (final frame in trace.frames)
-          if (!frame.isCore) frame,
+          if (!frame.isCore &&
+              !skipFrames.any((s) => frame.location.contains(s)))
+            frame,
     ];
     Frame? pick(bool Function(Frame) test) {
       for (final f in frames) {

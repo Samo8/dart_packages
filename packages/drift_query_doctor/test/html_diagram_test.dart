@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift_query_doctor/drift_query_doctor.dart';
-import 'package:drift_query_doctor/src/html/html_diagram.dart';
+import 'package:drift_query_doctor/src/call_site.dart';
 import 'package:drift_query_doctor/src/html/schema_layout.dart';
 import 'package:test/test.dart';
 
@@ -136,6 +136,7 @@ void main() {
       'columns': ['recipe_id'],
       'sql': 'CREATE INDEX steps_recipe_id ON steps (recipe_id);',
       'candidate': true,
+      'lowValue': null,
     });
 
     final reviews = statements[1];
@@ -177,5 +178,61 @@ void main() {
     for (final (open, close) in [('(', ')'), ('{', '}'), ('[', ']')]) {
       expect(open.allMatches(js).length, close.allMatches(js).length);
     }
+  });
+
+  test('the key explains every mark, in an expandable block', () {
+    expect(reportHtml, contains('<details id="legend" class="legend">'));
+    for (final text in [
+      '<b>Border</b>: the worst issue',
+      '<b>Green border</b>',
+      'only writes seen',
+      '<b>Grey</b>: no checked statement',
+      '<b>Shaded row</b>: a column of a suggested index',
+      '<span class="tag">test</span>',
+      'b-PK">PK</span> primary key',
+      '--link join',
+    ]) {
+      expect(reportHtml, contains(text));
+    }
+    // A schema page hides the report-only entries but keeps the key.
+    expect(schemaHtml, contains('<details id="legend"'));
+    expect(schemaHtml, contains('body.schema .r-only { display: none; }'));
+  });
+
+  test('app first: test statements are listed but not counted', () {
+    final d = data(reportHtml);
+    expect(d['includeTests'], isFalse);
+    expect(reportHtml, contains('id="include-tests" type="checkbox"'));
+    final statements = (d['statements']! as List).cast<Map>();
+    expect(statements.where((s) => s['test'] == true), hasLength(1));
+    expect((_report.summary['tablesWithNewIssues']! as List), [
+      'steps',
+    ], reason: 'reviews is flagged only by test code');
+  });
+
+  test('writes are marked, so a table with only writes has its own style', () {
+    final html = QueryDoctorReport(
+      schema: hubSchema,
+      reports: const [
+        QueryReport(
+          sql: 'INSERT INTO "settings" ("value") VALUES (?)',
+          plan: [],
+          issues: [],
+          tables: ['settings'],
+        ),
+      ],
+    ).toHtml();
+    final s = ((data(html)['statements']! as List).single as Map);
+    expect(s['write'], isTrue);
+    expect(s['checked'], isFalse);
+    expect(html, contains(".card.k-writes .bg"));
+    expect(html, contains("g.classList.add('k-writes')"));
+  });
+
+  test('the tooltip stays in the window and lists indexes one per line', () {
+    expect(reportHtml, contains('window.innerWidth'));
+    expect(reportHtml, contains('window.innerHeight'));
+    expect(reportHtml, contains(r"'Indexes:\n'"));
+    expect(reportHtml, isNot(contains("svg('title'")));
   });
 }

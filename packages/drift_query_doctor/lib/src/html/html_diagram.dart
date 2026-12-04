@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../call_site.dart';
 import '../index_suggestion.dart';
 import '../query_doctor.dart';
 import '../query_doctor_report.dart';
@@ -74,12 +75,22 @@ String renderHtml({
       null => null,
     },
     'statements': report == null ? const [] : _statements(report),
+    'includeTests': report?.includeTests ?? false,
     'summary': report?.summary,
   };
   return _page(data);
 }
 
-List<Map<String, Object?>> _statements(QueryDoctorReport report) {
+List<Map<String, Object?>> _statements(QueryDoctorReport counted) {
+  // Every statement, test ones too: the page's toggle decides what counts.
+  final report = QueryDoctorReport(
+    schema: counted.schema,
+    reports: counted.reports,
+    links: counted.links,
+    baseline: counted.baseline,
+    includeTests: true,
+    allowTables: counted.allowTables,
+  );
   Map<String, Object?> entry(QueryReport r, String status) {
     final file = r.callSiteFile;
     final short = file == null ? null : shortFile(file);
@@ -94,7 +105,9 @@ List<Map<String, Object?>> _statements(QueryDoctorReport report) {
         ..sort(),
       'callSite': r.callSite,
       'file': short,
-      'test': short != null && isTestFile(short),
+      'test': r.isTestCallSite,
+      'write': r.isWrite,
+      'checked': r.isChecked,
       'plan': r.planText,
       'suggestions': [
         if (r.issues.isNotEmpty)
@@ -104,6 +117,7 @@ List<Map<String, Object?>> _statements(QueryDoctorReport report) {
               'columns': s.columns,
               'sql': s.sql,
               'candidate': s.candidate,
+              'lowValue': s.lowValue,
             },
       ],
     };
@@ -115,21 +129,6 @@ List<Map<String, Object?>> _statements(QueryDoctorReport report) {
     for (final r in report.cleanReports) entry(r, 'clean'),
   ];
 }
-
-/// [file] from the project root: `file:///…/app/lib/a.dart` -> `lib/a.dart`.
-/// `package:` URIs are kept.
-String shortFile(String file) {
-  if (file.startsWith('package:')) return file;
-  final m = RegExp(
-    r'(?:^|/)((?:lib|test|integration_test)/.*)$',
-  ).firstMatch(file);
-  return m?.group(1) ?? file.split('/').last;
-}
-
-/// Whether [file] (as [shortFile] gives it) is a test file.
-bool isTestFile(String file) =>
-    RegExp(r'(^|/)(test|integration_test)/').hasMatch(file) ||
-    file.endsWith('_test.dart');
 
 String _escape(String s) => s
     .replaceAll('&', '&amp;')
@@ -163,7 +162,7 @@ $htmlCss
   </nav>
   <input id="search" type="search" placeholder="Find a table" list="table-names" aria-label="Find a table">
   <datalist id="table-names"></datalist>
-  <label class="toggle" ${report ? '' : 'hidden'}><input id="hide-tests" type="checkbox"> Hide test/ call sites</label>
+  <label class="toggle" ${report ? '' : 'hidden'} title="Statements run from test code are listed but, by default, do not colour tables or count."><input id="include-tests" type="checkbox"> Include test/ call sites</label>
   <span class="spacer"></span>
   <span class="zoom">
     <button id="zoom-out" type="button" title="Zoom out">&minus;</button>
@@ -174,13 +173,19 @@ $htmlCss
   <button id="save-svg" type="button" title="Save the drawing as SVG">Save SVG</button>
   <button id="theme" type="button" title="Light or dark">Theme</button>
 </header>
-<div id="legend" class="legend" ${report ? '' : 'hidden'}>
-  <span><i class="k-fullScan"></i>full scan</span>
-  <span><i class="k-tempBTree"></i>temp B-tree sort</span>
-  <span><i class="k-automaticIndex"></i>automatic index</span>
-  <span><i class="k-clean"></i>clean</span>
-  <span id="counts"></span>
-</div>
+<details id="legend" class="legend">
+  <summary>Key<span class="r-only"> <i class="sw k-fullScan"></i>full scan <i class="sw k-tempBTree"></i>temp B-tree sort <i class="sw k-automaticIndex"></i>automatic index <i class="sw k-clean"></i>clean <span id="counts"></span></span></summary>
+  <ul>
+    <li class="r-only"><i class="sw k-fullScan"></i><i class="sw k-tempBTree"></i><i class="sw k-automaticIndex"></i> <b>Border</b>: the worst issue an app statement has on the table: full scan, temp B-tree sort or automatic index.</li>
+    <li class="r-only"><i class="sw k-clean"></i> <b>Green border</b>: statements read the table, none with issues.</li>
+    <li class="r-only"><i class="sw k-writes"></i> <b>Dashed border</b>: only writes seen; code inserted rows, no statement read it.</li>
+    <li class="r-only"><i class="sw k-unchecked"></i> <b>Grey</b>: no checked statement touched the table.</li>
+    <li class="r-only"><i class="sw row k-fullScan"></i> <b>Shaded row</b>: a column of a suggested index, in the colour of the issue it would fix.</li>
+    <li class="r-only"><span class="tag">test</span> A statement run from test code. It is listed, but colours and counts only with <i>Include test/ call sites</i>.</li>
+    <li><span class="bdg b-PK">PK</span> primary key, <span class="bdg b-FK">FK</span> joins another table, <span class="bdg b-IDX">IDX</span> first column of an index; hover a row for index names.</li>
+    <li><i class="ln"></i> foreign key, <i class="ln dashed"></i> --link join; the arrow points at the parent column.</li>
+  </ul>
+</details>
 <main>
   <svg id="schema-view" class="view"><g class="viewport"></g></svg>
   <svg id="code-view" class="view" hidden><g class="viewport"></g></svg>
