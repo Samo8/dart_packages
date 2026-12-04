@@ -1,0 +1,11 @@
+name: dart_packages_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+workspace:
+  - packages/drift_query_doctor
+
+dev_dependencies:
+  lints: ^6.0.0

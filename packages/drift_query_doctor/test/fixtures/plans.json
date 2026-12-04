@@ -1,0 +1,349 @@
+[
+  {
+    "name": "select_all",
+    "sql": "SELECT * FROM a",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN a"
+      }
+    ]
+  },
+  {
+    "name": "by_rowid",
+    "sql": "SELECT * FROM a WHERE id = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)"
+      }
+    ]
+  },
+  {
+    "name": "by_indexed_column",
+    "sql": "SELECT * FROM a WHERE cat = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SEARCH a USING INDEX a_cat (cat=?)"
+      }
+    ]
+  },
+  {
+    "name": "by_unindexed_column",
+    "sql": "SELECT * FROM a WHERE name = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN a"
+      }
+    ]
+  },
+  {
+    "name": "order_by_unindexed",
+    "sql": "SELECT * FROM a ORDER BY name",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 11,
+        "parent": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      }
+    ]
+  },
+  {
+    "name": "order_by_indexed",
+    "sql": "SELECT * FROM a ORDER BY cat",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 4,
+        "parent": 0,
+        "detail": "SCAN a USING INDEX a_cat"
+      }
+    ]
+  },
+  {
+    "name": "covering_index",
+    "sql": "SELECT cat FROM a",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN a USING COVERING INDEX a_cat"
+      }
+    ]
+  },
+  {
+    "name": "group_by_unindexed",
+    "sql": "SELECT name, COUNT(*) FROM a GROUP BY name",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 6,
+        "parent": 0,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 8,
+        "parent": 0,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      }
+    ]
+  },
+  {
+    "name": "distinct_unindexed",
+    "sql": "SELECT DISTINCT name FROM a",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 11,
+        "parent": 0,
+        "detail": "USE TEMP B-TREE FOR DISTINCT"
+      }
+    ]
+  },
+  {
+    "name": "join_unindexed",
+    "sql": "SELECT * FROM b JOIN a ON a.id = b.a_id",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN b"
+      },
+      {
+        "id": 5,
+        "parent": 0,
+        "detail": "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)"
+      }
+    ]
+  },
+  {
+    "name": "join_automatic_index",
+    "sql": "SELECT * FROM a JOIN b ON b.label = a.name",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 7,
+        "parent": 0,
+        "detail": "BLOOM FILTER ON b (label=?)"
+      },
+      {
+        "id": 17,
+        "parent": 0,
+        "detail": "SEARCH b USING AUTOMATIC COVERING INDEX (label=?)"
+      }
+    ]
+  },
+  {
+    "name": "plain_alias",
+    "sql": "SELECT * FROM a AS x WHERE x.name = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN x"
+      }
+    ]
+  },
+  {
+    "name": "in_subquery",
+    "sql": "SELECT * FROM a WHERE name IN (SELECT label FROM b)",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 7,
+        "parent": 0,
+        "detail": "LIST SUBQUERY 1"
+      },
+      {
+        "id": 10,
+        "parent": 7,
+        "detail": "SCAN b"
+      },
+      {
+        "id": 16,
+        "parent": 7,
+        "detail": "CREATE BLOOM FILTER"
+      }
+    ]
+  },
+  {
+    "name": "from_subquery",
+    "sql": "SELECT * FROM (SELECT name, COUNT(*) AS n FROM a GROUP BY name) s WHERE s.n > ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "CO-ROUTINE s"
+      },
+      {
+        "id": 8,
+        "parent": 2,
+        "detail": "SCAN a"
+      },
+      {
+        "id": 10,
+        "parent": 2,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      },
+      {
+        "id": 45,
+        "parent": 0,
+        "detail": "SCAN s"
+      }
+    ]
+  },
+  {
+    "name": "update_unindexed",
+    "sql": "UPDATE a SET cat = ? WHERE name = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 4,
+        "parent": 0,
+        "detail": "SCAN a"
+      }
+    ]
+  },
+  {
+    "name": "delete_unindexed",
+    "sql": "DELETE FROM b WHERE a_id = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN b"
+      }
+    ]
+  },
+  {
+    "name": "drift_alias",
+    "sql": "SELECT \"t0\".\"id\" FROM \"a\" \"t0\" INNER JOIN \"b\" \"t1\" ON \"t1\".\"a_id\" = \"t0\".\"id\" WHERE \"t0\".\"cat\" = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN t1"
+      },
+      {
+        "id": 5,
+        "parent": 0,
+        "detail": "SEARCH t0 USING INTEGER PRIMARY KEY (rowid=?)"
+      }
+    ]
+  },
+  {
+    "name": "cte",
+    "sql": "WITH x AS MATERIALIZED (SELECT cat FROM a WHERE cat = ?) SELECT * FROM x",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "MATERIALIZE x"
+      },
+      {
+        "id": 6,
+        "parent": 3,
+        "detail": "SEARCH a USING COVERING INDEX a_cat (cat=?)"
+      },
+      {
+        "id": 20,
+        "parent": 0,
+        "detail": "SCAN x"
+      }
+    ]
+  },
+  {
+    "name": "subquery",
+    "sql": "SELECT * FROM (SELECT name FROM a WHERE id = ? UNION ALL SELECT label FROM b WHERE id = ?)",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 1,
+        "parent": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 2,
+        "parent": 1,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 4,
+        "parent": 2,
+        "detail": "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)"
+      },
+      {
+        "id": 9,
+        "parent": 1,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 11,
+        "parent": 9,
+        "detail": "SEARCH b USING INTEGER PRIMARY KEY (rowid=?)"
+      }
+    ]
+  },
+  {
+    "name": "constant_row",
+    "sql": "SELECT 1",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 1,
+        "parent": 0,
+        "detail": "SCAN CONSTANT ROW"
+      }
+    ]
+  },
+  {
+    "name": "without_rowid_lookup",
+    "sql": "SELECT * FROM lookup WHERE code = ?",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SEARCH lookup USING PRIMARY KEY (code=?)"
+      }
+    ]
+  }
+]
