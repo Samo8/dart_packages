@@ -90,6 +90,8 @@ class PlanAnalyzer {
     // Names sqlite builds itself (CTEs, subqueries in FROM); never tables.
     final virtual = <String>{};
     final issues = <QueryIssue>[];
+    // Whether the plan reads any table that is not sqlite's own.
+    var readsUserTable = false;
 
     for (final row in rows) {
       final detail = row.detail;
@@ -98,6 +100,10 @@ class PlanAnalyzer {
       if (declared != null) {
         virtual.add(_unquote(declared.group(1)!));
         continue;
+      }
+      if (_tableRow.firstMatch(detail) case final m?) {
+        final name = _unquote(m.group(1)!);
+        if (!_isInternal(aliases[name] ?? name)) readsUserTable = true;
       }
 
       final QueryIssue? issue;
@@ -128,7 +134,16 @@ class PlanAnalyzer {
       }
       if (issue != null) issues.add(issue);
     }
-    return issues;
+    // A query on sqlite's own tables only, such as a schema lookup: its temp
+    // B-trees are not the app's problem either.
+    return readsUserTable ? issues : const [];
+  }
+
+  /// sqlite's own tables (`sqlite_schema`, `sqlite_master`, `sqlite_stat1`,
+  /// ...) and table-valued pragmas (`pragma_table_info`).
+  static bool _isInternal(String table) {
+    final lower = table.toLowerCase();
+    return lower.startsWith('sqlite_') || lower.startsWith('pragma_');
   }
 
   QueryIssue? _tableIssue(
@@ -141,7 +156,7 @@ class PlanAnalyzer {
     final name = _unquote(rawName);
     if (name.startsWith('(') || virtual.contains(name)) return null;
     final table = aliases[name] ?? name;
-    if (allowTables.contains(table)) return null;
+    if (_isInternal(table) || allowTables.contains(table)) return null;
     final known = knownTables;
     if (known != null && !known.contains(table)) return null;
     return QueryIssue(kind: kind, table: table, detail: detail);
@@ -152,6 +167,11 @@ class PlanAnalyzer {
   static final _scan = RegExp(r'^SCAN ("[^"]+"|\S+)$');
   static final _automaticIndex = RegExp(
     r'^SEARCH ("[^"]+"|\S+) USING AUTOMATIC ',
+  );
+  // Any row that reads a table: `SCAN x`, `SEARCH x USING ...`. Not
+  // `SCAN CONSTANT ROW`, which reads nothing.
+  static final _tableRow = RegExp(
+    r'^(?:SCAN|SEARCH) (?!CONSTANT ROW$)("[^"]+"|\S+)',
   );
   static final _tempBTree = RegExp(r'^USE TEMP B-TREE ');
   static final _declared = RegExp(r'^(?:MATERIALIZE|CO-ROUTINE) ("[^"]+"|\S+)');

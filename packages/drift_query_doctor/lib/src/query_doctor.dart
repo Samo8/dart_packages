@@ -165,7 +165,12 @@ class QueryDoctor extends QueryInterceptor {
     List<Object?> args,
     Future<T> Function() run,
   ) {
-    if (executor.dialect != SqlDialect.sqlite || !_seen.add(sql)) return run();
+    if (executor.dialect != SqlDialect.sqlite ||
+        // Another doctor's EXPLAIN, when two are stacked.
+        _explain.hasMatch(sql) ||
+        !_seen.add(sql)) {
+      return run();
+    }
     // Under Chain.capture (as in flutter_test) this is the whole async
     // chain; elsewhere it is the plain VM trace.
     final callSite = _callSite(
@@ -218,6 +223,8 @@ class QueryDoctor extends QueryInterceptor {
     allowTables: options.allowTables,
     knownTables: knownTables,
   );
+
+  static final _explain = RegExp(r'^\s*EXPLAIN\b', caseSensitive: false);
 
   static Future<Set<String>> _tables(QueryExecutor executor) async {
     final rows = await executor.runSelect(

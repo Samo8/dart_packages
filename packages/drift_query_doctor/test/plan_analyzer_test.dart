@@ -108,6 +108,12 @@ void main() {
       expect(analyze('join_automatic_index', a: allowB), [scan('a', 'SCAN a')]);
     });
 
+    test('sqlite internal tables and pragmas are ignored', () {
+      expect(analyze('sqlite_master'), isEmpty);
+      expect(analyze('doctor_table_lookup'), isEmpty);
+      expect(analyze('pragma_sorted'), isEmpty);
+    });
+
     test('knownTables limits scans to real tables', () {
       const known = PlanAnalyzer(knownTables: {'a'});
       expect(analyze('in_subquery', a: known), [scan('a', 'SCAN a')]);

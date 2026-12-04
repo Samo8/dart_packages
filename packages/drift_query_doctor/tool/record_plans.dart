@@ -45,6 +45,11 @@ const _cases = <String, String>{
       'UNION ALL SELECT label FROM b WHERE id = ?)',
   'constant_row': 'SELECT 1',
   'without_rowid_lookup': 'SELECT * FROM lookup WHERE code = ?',
+  'sqlite_master': "SELECT name FROM sqlite_master WHERE type = 'index'",
+  'doctor_table_lookup':
+      "SELECT name FROM sqlite_schema WHERE type = 'table' "
+      "UNION SELECT name FROM sqlite_temp_schema WHERE type = 'table'",
+  'pragma_sorted': 'SELECT * FROM pragma_table_info(?) ORDER BY name',
 };
 
 void main() {

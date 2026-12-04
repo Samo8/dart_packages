@@ -129,6 +129,28 @@ void main() {
       expect(reports, isEmpty);
     });
 
+    test('reads of sqlite_master are not reported', () async {
+      await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+          )
+          .get();
+      expect(reports, isEmpty);
+    });
+
+    test('stacked doctors do not report each other', () async {
+      // db already has a doctor; expectNoFullScans adds a second one, whose
+      // EXPLAIN and table lookup go through the first.
+      await expectLater(
+        expectNoFullScans(
+          db,
+          () => (db.select(db.items)..where((t) => t.title.equals('x'))).get(),
+        ),
+        throwsA(isA<QueryDoctorFailure>()),
+      );
+      expect(reports.map((r) => r.sql), [contains('"title" = ?')]);
+    });
+
     test('allowTables silences small lookup tables', () async {
       await db.close();
       db = open(const QueryDoctorOptions(allowTables: {'statuses'}));

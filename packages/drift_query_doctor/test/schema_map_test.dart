@@ -84,7 +84,12 @@ void main() {
               'SELECT * FROM items JOIN tags ON tags.label = items.title',
             )
             .get();
-        await db.customSelect('SELECT 1 AS n UNION SELECT 2 ORDER BY n').get();
+        // Uses items_category, then sorts: a sort-only issue.
+        await db
+            .customSelect(
+              "SELECT * FROM items WHERE category = 'a' ORDER BY title",
+            )
+            .get();
       });
 
       final report = QueryDoctorReport(schema: schema, reports: doctor.reports);

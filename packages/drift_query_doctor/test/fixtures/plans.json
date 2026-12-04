@@ -345,5 +345,76 @@
         "detail": "SEARCH lookup USING PRIMARY KEY (code=?)"
       }
     ]
+  },
+  {
+    "name": "sqlite_master",
+    "sql": "SELECT name FROM sqlite_master WHERE type = 'index'",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "SCAN sqlite_master"
+      }
+    ]
+  },
+  {
+    "name": "doctor_table_lookup",
+    "sql": "SELECT name FROM sqlite_schema WHERE type = 'table' UNION SELECT name FROM sqlite_temp_schema WHERE type = 'table'",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 2,
+        "parent": 0,
+        "detail": "MERGE (UNION)"
+      },
+      {
+        "id": 4,
+        "parent": 2,
+        "detail": "LEFT"
+      },
+      {
+        "id": 7,
+        "parent": 4,
+        "detail": "SCAN sqlite_schema"
+      },
+      {
+        "id": 15,
+        "parent": 4,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 24,
+        "parent": 2,
+        "detail": "RIGHT"
+      },
+      {
+        "id": 27,
+        "parent": 24,
+        "detail": "SCAN sqlite_temp_schema"
+      },
+      {
+        "id": 35,
+        "parent": 24,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      }
+    ]
+  },
+  {
+    "name": "pragma_sorted",
+    "sql": "SELECT * FROM pragma_table_info(?) ORDER BY name",
+    "sqlite_version": "3.54.1",
+    "rows": [
+      {
+        "id": 3,
+        "parent": 0,
+        "detail": "SCAN pragma_table_info VIRTUAL TABLE INDEX 0:"
+      },
+      {
+        "id": 17,
+        "parent": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      }
+    ]
   }
 ]
