@@ -10,6 +10,7 @@ class SchemaColumn {
     required this.type,
     required this.notNull,
     required this.primaryKey,
+    this.boolean = false,
   });
 
   /// Reads a column back from [toJson].
@@ -18,6 +19,7 @@ class SchemaColumn {
     type: json['type']! as String,
     notNull: json['notNull']! as bool,
     primaryKey: json['primaryKey']! as int,
+    boolean: json['boolean'] as bool? ?? false,
   );
 
   /// The column name.
@@ -32,13 +34,32 @@ class SchemaColumn {
   /// Position in the primary key, starting at 1; 0 if not part of it.
   final int primaryKey;
 
+  /// Whether the column holds a true/false flag: declared `BOOLEAN`, or
+  /// limited to 0 and 1 by `CHECK ("col" IN (0, 1))`, as drift declares
+  /// every `BoolColumn`. Drift binds the value as `?`, so the SQL alone
+  /// cannot tell.
+  final bool boolean;
+
   /// The column as JSON.
   Map<String, Object?> toJson() => {
     'name': name,
     'type': type,
     'notNull': notNull,
     'primaryKey': primaryKey,
+    'boolean': boolean,
   };
+
+  /// Whether [column] is a flag in a table created by [createSql].
+  static bool isBoolean(String column, String type, String? createSql) {
+    if (type.toUpperCase().startsWith('BOOL')) return true;
+    if (createSql == null) return false;
+    final name = RegExp.escape(column);
+    return RegExp(
+      '(?:"$name"|`$name`|\\[$name\\]|\\b$name\\b)\\s+IN\\s*'
+      '\\(\\s*0\\s*,\\s*1\\s*\\)',
+      caseSensitive: false,
+    ).hasMatch(createSql);
+  }
 }
 
 /// An index read from `PRAGMA index_list` and `PRAGMA index_info`.
@@ -217,18 +238,18 @@ class SchemaMap {
       return [...result]..sort(compare);
     }
 
-    final names = [
+    final create = {
       for (final r in await rows(
-        "SELECT name FROM sqlite_schema WHERE type = 'table' "
+        "SELECT name, sql FROM sqlite_schema WHERE type = 'table' "
         "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
         null,
         ['name'],
       ))
-        r['name']! as String,
-    ];
+        r['name']! as String: r['sql'] as String?,
+    };
 
     return SchemaMap([
-      for (final name in names)
+      for (final MapEntry(key: name, value: createSql) in create.entries)
         SchemaTable(
           name: name,
           columns: [
@@ -242,6 +263,11 @@ class SchemaMap {
                 type: c['type']! as String,
                 notNull: c['notnull'] == 1,
                 primaryKey: c['pk']! as int,
+                boolean: SchemaColumn.isBoolean(
+                  c['name']! as String,
+                  c['type']! as String,
+                  createSql,
+                ),
               ),
           ],
           indexes: [

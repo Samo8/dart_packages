@@ -119,13 +119,13 @@ class QueryDoctorReport {
     ];
   }
 
-  /// Statements in [of] (default: [newReports]), keyed by the tables they
-  /// touch. Statements whose only issue is a temp B-tree, which names no
-  /// table, are under `null`.
+  /// Statements in [of] (default: [newReports]), keyed by the tables their
+  /// issues are on ([QueryReport.tableOf]). A sort in a statement that reads
+  /// several tables names none, so it is under `null`.
   Map<String?, List<QueryReport>> byTable([List<QueryReport>? of]) {
     final groups = <String?, List<QueryReport>>{};
     for (final r in of ?? newReports) {
-      final tables = {for (final i in r.issues) i.table}..remove(null);
+      final tables = {for (final i in r.issues) r.tableOf(i)}..remove(null);
       for (final t in tables.isEmpty ? const <String?>[null] : tables) {
         (groups[t] ??= []).add(r);
       }
@@ -167,8 +167,8 @@ class QueryDoctorReport {
   }
 
   /// Suggestions for one statement, leaving out ones an existing index
-  /// already covers and tables in [allowTables]. A candidate on a `BOOLEAN`
-  /// column, or on the only column of a tiny table (a primary key plus one
+  /// already covers and tables in [allowTables]. A candidate on a boolean
+  /// column ([SchemaColumn.boolean]), or on the only column of a tiny table (a primary key plus one
   /// column), is marked [IndexSuggestion.lowValue].
   List<IndexSuggestion> suggestionsFor(QueryReport report) {
     final tables = {for (final t in schema.tables) t.name: t};
@@ -184,13 +184,12 @@ class QueryDoctorReport {
     IndexSuggestion mark(IndexSuggestion s) {
       final table = tables[s.table];
       if (!s.candidate || table == null) return s;
-      final types = {
-        for (final c in table.columns) c.name: c.type.toUpperCase(),
+      final flags = {
+        for (final c in table.columns)
+          if (c.boolean) c.name,
       };
       for (final c in s.columns) {
-        if (types[c]?.startsWith('BOOL') ?? false) {
-          return s.markLowValue('boolean column $c');
-        }
+        if (flags.contains(c)) return s.markLowValue('boolean column $c');
       }
       final data = [
         for (final c in table.columns)

@@ -134,7 +134,7 @@ class SchemaLayout {
   static const padding = 10.0;
 
   /// Space between cards.
-  static const gap = 36.0;
+  static const gap = 44.0;
 
   /// The card of each table.
   final Map<String, LayoutBox> cards;
@@ -540,7 +540,7 @@ class SchemaLayout {
       for (final c in t.columns)
         CardRow(
           c.name,
-          shortType(c.type),
+          c.boolean ? 'bool' : shortType(c.type),
           [
             if (c.primaryKey > 0) 'PK',
             if (fk.contains(c.name)) 'FK',

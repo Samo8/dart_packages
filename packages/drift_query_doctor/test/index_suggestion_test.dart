@@ -162,7 +162,13 @@ void main() {
           name: name,
           columns: [
             for (final (n, type, pk) in columns)
-              SchemaColumn(name: n, type: type, notNull: false, primaryKey: pk),
+              SchemaColumn(
+                name: n,
+                type: type,
+                notNull: false,
+                primaryKey: pk,
+                boolean: type == 'BOOLEAN',
+              ),
           ],
           indexes: const [],
           foreignKeys: const [],

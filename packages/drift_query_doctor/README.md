@@ -130,7 +130,7 @@ open query_doctor.html            # or double-click it; no server needed
 
 One self-contained file: CSS, script and data are inline, with no CDN and no network, so it opens from `file://` and can be attached to a CI run.
 
-- **Schema.** The most-joined table sits in the middle, with the tables that join it around it. Tables without joins are packed in a grid next to them, under "No joins". The same schema always draws the same way. Edges run from the joined column to the parent's column: hover one to see it and highlight both columns. Foreign keys are solid lines, `--link` joins are dashed. Index names are in the tooltips and the side panel.
+- **Schema.** The most-joined table sits in the middle, with the tables that join it around it. Tables without joins are packed in a grid next to them. The same schema always draws the same way. Edges run around the cards from the joined column (a dot) to the parent's column (an arrow). Edges to the same column share one arrowhead. Hover an edge to see it and highlight both columns. Foreign keys are solid lines, `--link` joins are dashed. Index names are in the tooltips and the side panel.
 - **Issues.** A table's border shows the worst issue an app statement has on it: full scan, temp B-tree sort or automatic index. Green means it was read cleanly, dashed means only writes were seen, and grey means no checked statement touched it. Shaded rows are the columns of a suggested index. The expandable **Key** explains every mark. Click a table to open its columns, indexes and every statement that touched it, with SQL, plan, call site, issue kinds and the suggested `CREATE INDEX`.
 - **App first.** Statements run from test code are listed with a `test` tag but don't colour tables or count, so a scan in a test helper doesn't flag a table. Tick "Include test/ call sites" to count them.
 - **Code → tables.** Dart files that ran queries on the left, tables on the right, each edge coloured clean or by its worst issue. This needs `recordAll: true`, which records clean statements too.
@@ -307,7 +307,9 @@ A call site under `test/`, `integration_test/` or in a `*_test.dart` file makes 
 
 One statement gives at most one index per table: when sqlite built an automatic index, that one wins. Across statements, an index whose columns start a longer suggestion is merged into it.
 
-Nothing is suggested for tables in `--allow-tables`, or for issues that only test code has. A candidate is marked **low value** and ranked last when it is probably not worth an index: a column compared to `0`, `1`, `TRUE` or `FALSE`, used bare as a boolean (`WHERE "done"`) or declared `BOOLEAN`, or the only column of a tiny table (a primary key plus one column).
+A sort (`USE TEMP B-TREE`) names no table. It counts against the statement's table when the statement reads exactly one, and against no table otherwise. The JSON, the Markdown and the HTML page all count it this way, so their "tables flagged" numbers agree.
+
+Nothing is suggested for tables in `--allow-tables`, or for issues that only test code has. A candidate is marked **low value** and ranked last when it is probably not worth an index: a column compared to `0`, `1`, `TRUE` or `FALSE`, used bare as a boolean (`WHERE "done"`), or a boolean column in the schema, or the only column of a tiny table (a primary key plus one column). Drift binds booleans as `?`, so the SQL can't tell. The schema can: drift declares every `BoolColumn` with `CHECK ("col" IN (0, 1))`, and `SchemaColumn.boolean` reads that check (or a `BOOLEAN` type). The HTML page shows such columns as `bool`.
 
 Suggestions an existing index already covers are left out.
 

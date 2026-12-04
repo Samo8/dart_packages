@@ -25,4 +25,7 @@ First release.
 - Call sites: `QueryDoctorOptions.skipFrames` skips helper frames. The collector's own schema lookups are never recorded; `QueryDoctor.unchecked` does the same for any block.
 - `explain --with-index "CREATE INDEX …"` (repeatable) applies indexes to an in-memory copy and shows the plan before and after, side by side or as JSON. `--fail` checks the after plan.
 - HTML page: an expandable key that explains every mark. Tables only written to are dashed, unchecked ones grey. Tooltips stay inside the window and list index names one per line.
+- A sort that names no table counts against the statement's table only when the statement reads exactly one (`QueryReport.tableOf`). The JSON, Markdown and HTML counts now agree.
+- `SchemaColumn.boolean` detects drift's `CHECK ("col" IN (0, 1))` and `BOOLEAN` types, so candidates on such columns are marked low value although drift binds them as `?`.
+- HTML: edges get separate lanes around the cards, with a dot at the child column and one shared arrowhead per parent column. The "No joins" label is gone, and there is more room between cards.
 - Works with drift 2.34 and later and sqlite3 3.3 and later.

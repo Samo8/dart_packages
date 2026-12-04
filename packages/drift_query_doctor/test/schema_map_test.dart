@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import 'support/test_db.dart';
@@ -187,6 +188,63 @@ void main() {
         reports: [scan('tags', 'main (test/tags_test.dart 9:5)')],
       );
       expect(report.hasNewIssues, isFalse);
+    });
+  });
+
+  group('boolean columns', () {
+    late SchemaMap flags;
+    setUp(() async {
+      final raw = sqlite3.openInMemory()
+        ..execute('''
+          CREATE TABLE recipes (
+            id INTEGER PRIMARY KEY,
+            synced INTEGER NOT NULL DEFAULT 0
+              CHECK ("synced" IN (0, 1)),
+            archived BOOLEAN,
+            kind TEXT,
+            count INTEGER CHECK (count IN (0, 1, 2))
+          );
+        ''');
+      addTearDown(raw.close);
+      flags = await SchemaMap.readWith(
+        (sql, args) async => [...raw.select(sql, args)],
+      );
+    });
+
+    test('found from drift CHECK constraints and BOOLEAN types', () {
+      final columns = {
+        for (final c in flags.tables.single.columns) c.name: c.boolean,
+      };
+      expect(columns, {
+        'id': false,
+        'synced': true,
+        'archived': true,
+        'kind': false,
+        'count': false,
+      });
+      final back = SchemaMap.fromJson(flags.toJson());
+      expect(back.tables.single.columns[1].boolean, isTrue);
+    });
+
+    test('a candidate on one is low value, though drift sends ?', () {
+      final report = QueryDoctorReport(
+        schema: flags,
+        reports: const [
+          QueryReport(
+            sql: 'SELECT * FROM "recipes" WHERE "synced" = ?',
+            plan: [PlanRow(id: 2, parent: 0, detail: 'SCAN recipes')],
+            issues: [
+              QueryIssue(
+                kind: IssueKind.fullScan,
+                table: 'recipes',
+                detail: 'SCAN recipes',
+              ),
+            ],
+            tables: ['recipes'],
+          ),
+        ],
+      );
+      expect(report.suggestedIndexes.single.lowValue, 'boolean column synced');
     });
   });
 }

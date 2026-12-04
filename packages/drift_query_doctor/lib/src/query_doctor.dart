@@ -152,6 +152,12 @@ class QueryReport {
     return file != null && isTestFile(file);
   }
 
+  /// The table [issue] is on. A temp B-tree names no table: it belongs to
+  /// the statement's table when the statement reads exactly one, and to
+  /// none otherwise. Reports, JSON and the HTML page all count it this way.
+  String? tableOf(QueryIssue issue) =>
+      issue.table ?? (tables.length == 1 ? tables.single : null);
+
   /// Whether the statement writes: `INSERT`, `REPLACE`, `UPDATE`, `DELETE`.
   bool get isWrite => _write.hasMatch(sql);
 

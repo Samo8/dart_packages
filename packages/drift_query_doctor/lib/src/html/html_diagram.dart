@@ -70,10 +70,6 @@ String renderHtml({
           'declared': j.declared,
         },
     ],
-    'label': switch (layout.unjoinedLabel) {
-      final l? => {'x': l.x, 'y': l.y},
-      null => null,
-    },
     'statements': report == null ? const [] : _statements(report),
     'includeTests': report?.includeTests ?? false,
     'summary': report?.summary,
@@ -99,9 +95,10 @@ List<Map<String, Object?>> _statements(QueryDoctorReport counted) {
       'status': status,
       'issues': [
         for (final i in r.issues)
-          {'kind': i.kind.name, 'table': i.table, 'detail': i.detail},
+          // Resolved as the report counts it, so the page agrees with it.
+          {'kind': i.kind.name, 'table': r.tableOf(i), 'detail': i.detail},
       ],
-      'tables': {...r.tables, for (final i in r.issues) ?i.table}.toList()
+      'tables': {...r.tables, for (final i in r.issues) ?r.tableOf(i)}.toList()
         ..sort(),
       'callSite': r.callSite,
       'file': short,
@@ -183,7 +180,7 @@ $htmlCss
     <li class="r-only"><i class="sw row k-fullScan"></i> <b>Shaded row</b>: a column of a suggested index, in the colour of the issue it would fix.</li>
     <li class="r-only"><span class="tag">test</span> A statement run from test code. It is listed, but colours and counts only with <i>Include test/ call sites</i>.</li>
     <li><span class="bdg b-PK">PK</span> primary key, <span class="bdg b-FK">FK</span> joins another table, <span class="bdg b-IDX">IDX</span> first column of an index; hover a row for index names.</li>
-    <li><i class="ln"></i> foreign key, <i class="ln dashed"></i> --link join; the arrow points at the parent column.</li>
+    <li><i class="ln"></i> foreign key, <i class="ln dashed"></i> --link join. The dot marks the child column, the arrow the parent column it refers to.</li>
   </ul>
 </details>
 <main>

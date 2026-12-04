@@ -235,4 +235,51 @@ void main() {
     expect(reportHtml, contains(r"'Indexes:\n'"));
     expect(reportHtml, isNot(contains("svg('title'")));
   });
+
+  test('the page and the JSON count the same flagged tables', () {
+    QueryReport stmt(String sql, List<String> tables, List<QueryIssue> i) =>
+        QueryReport(
+          sql: sql,
+          plan: [
+            for (final t in tables)
+              PlanRow(id: 2, parent: 0, detail: 'SCAN $t'),
+          ],
+          issues: i,
+          tables: tables,
+          callSite: 'Dao.run (package:app/dao.dart 1:1)',
+        );
+    const sort = QueryIssue(
+      kind: IssueKind.tempBTree,
+      table: null,
+      detail: 'USE TEMP B-TREE FOR ORDER BY',
+    );
+    final report = QueryDoctorReport(
+      schema: hubSchema,
+      reports: [
+        // One table: the sort is on it.
+        stmt('SELECT * FROM reviews ORDER BY body', ['reviews'], [sort]),
+        // A join: the sort names no table, so it flags none.
+        stmt(
+          'SELECT * FROM recipes JOIN steps ORDER BY 1',
+          ['steps', 'recipes'],
+          [sort],
+        ),
+      ],
+    );
+    expect(report.summary['tablesWithNewIssues'], ['reviews']);
+
+    // What the page colours: the tables its issues are on.
+    final statements = (data(report.toHtml())['statements']! as List)
+        .cast<Map>();
+    final pageFlagged = {
+      for (final s in statements)
+        for (final i in (s['issues'] as List).cast<Map>()) ?i['table'],
+    };
+    expect(pageFlagged, {'reviews'});
+  });
+
+  test('no "No joins" label', () {
+    expect(schemaHtml, isNot(contains('No joins')));
+    expect(data(schemaHtml).containsKey('label'), isFalse);
+  });
 }
