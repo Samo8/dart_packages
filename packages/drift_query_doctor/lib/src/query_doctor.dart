@@ -1,0 +1,277 @@
+import 'package:drift/drift.dart';
+
+import 'plan_analyzer.dart';
+
+/// Settings for [QueryDoctor].
+class QueryDoctorOptions {
+  const QueryDoctorOptions({
+    this.checks = const {
+      IssueKind.fullScan,
+      IssueKind.tempBTree,
+      IssueKind.automaticIndex,
+    },
+    this.allowTables = const {},
+    this.checkWrites = true,
+    this.onIssue,
+  });
+
+  /// Which kinds of issue are reported.
+  final Set<IssueKind> checks;
+
+  /// Small lookup tables that may be scanned freely.
+  final Set<String> allowTables;
+
+  /// Whether `UPDATE` and `DELETE` statements are explained too. Their
+  /// `WHERE` clauses can scan just like a `SELECT`.
+  final bool checkWrites;
+
+  /// Called once per distinct SQL statement that has issues. Defaults to
+  /// printing [QueryReport.toString].
+  final void Function(QueryReport report)? onIssue;
+}
+
+/// The issues found in one SQL statement, with its plan and call site.
+class QueryReport {
+  const QueryReport({
+    required this.sql,
+    required this.plan,
+    required this.issues,
+    this.callSite,
+  });
+
+  final String sql;
+  final List<PlanRow> plan;
+  final List<QueryIssue> issues;
+
+  /// The first stack frame outside drift and this package, if found.
+  final String? callSite;
+
+  Map<String, Object?> toJson() => {
+    'sql': sql,
+    'callSite': callSite,
+    'issues': [
+      for (final i in issues)
+        {'kind': i.kind.name, 'table': i.table, 'detail': i.detail},
+    ],
+    'plan': [
+      for (final r in plan)
+        {'id': r.id, 'parent': r.parent, 'detail': r.detail},
+    ],
+  };
+
+  /// The plan as an indented tree, one row per line.
+  String get planText {
+    final depth = <int, int>{0: -1};
+    return [
+      for (final r in plan)
+        '${'  ' * (depth[r.id] = (depth[r.parent] ?? -1) + 1)}${r.detail}',
+    ].join('\n');
+  }
+
+  @override
+  String toString() {
+    final kinds = {
+      for (final i in issues)
+        i.table == null ? i.kind.name : '${i.kind.name} on ${i.table}',
+    };
+    return [
+      '[drift_query_doctor] ${kinds.join(', ')}',
+      '  SQL: $sql',
+      '  Plan:',
+      for (final line in planText.split('\n')) '    $line',
+      if (callSite != null) '  At: $callSite',
+    ].join('\n');
+  }
+}
+
+/// A [QueryInterceptor] that explains each distinct SQL statement once and
+/// reports full scans, temp B-tree sorts and automatic indexes.
+///
+/// Attach it for the whole app with [QueryDoctorExecutor.withQueryDoctor],
+/// or for one block with `db.runWithInterceptor`. It does nothing on
+/// non-sqlite dialects.
+class QueryDoctor extends QueryInterceptor {
+  QueryDoctor([this.options = const QueryDoctorOptions()]);
+
+  final QueryDoctorOptions options;
+
+  final _seen = <String>{};
+  final _reports = <QueryReport>[];
+
+  /// Reports for every statement with issues seen so far, in order.
+  List<QueryReport> get reports => List.unmodifiable(_reports);
+
+  /// Forgets seen statements and reports, so each is checked again.
+  void reset() {
+    _seen.clear();
+    _reports.clear();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => _checkThen(
+    executor,
+    statement,
+    args,
+    () => executor.runSelect(statement, args),
+  );
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => options.checkWrites
+      ? _checkThen(
+          executor,
+          statement,
+          args,
+          () => executor.runUpdate(statement, args),
+        )
+      : executor.runUpdate(statement, args);
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) => options.checkWrites
+      ? _checkThen(
+          executor,
+          statement,
+          args,
+          () => executor.runDelete(statement, args),
+        )
+      : executor.runDelete(statement, args);
+
+  /// Checks [sql] the first time it is seen, then runs it.
+  ///
+  /// Not `async` on purpose: inside an async function the VM reports the
+  /// awaiter chain instead of the callers, which ends in drift and loses the
+  /// app's frames. Capturing the trace synchronously keeps them.
+  Future<T> _checkThen<T>(
+    QueryExecutor executor,
+    String sql,
+    List<Object?> args,
+    Future<T> Function() run,
+  ) {
+    if (executor.dialect != SqlDialect.sqlite || !_seen.add(sql)) return run();
+    final trace = StackTrace.current;
+    return _check(executor, sql, args, trace).then((_) => run());
+  }
+
+  Future<void> _check(
+    QueryExecutor executor,
+    String sql,
+    List<Object?> args,
+    StackTrace trace,
+  ) async {
+    final callSite = _callSite(trace);
+
+    final List<PlanRow> plan;
+    try {
+      plan = [
+        for (final row in await executor.runSelect(
+          'EXPLAIN QUERY PLAN $sql',
+          args,
+        ))
+          PlanRow.fromMap(row),
+      ];
+    } on Object {
+      // Some statements cannot be explained; the real query will still run
+      // and surface its own errors.
+      return;
+    }
+
+    var issues = _analyzer(null).analyze(plan, sql: sql);
+    if (issues.isEmpty) return;
+    // Only now pay for the schema lookup, to drop CTEs, views and aliases
+    // the SQL parsing missed.
+    issues = _analyzer(await _tables(executor)).analyze(plan, sql: sql);
+    if (issues.isEmpty) return;
+
+    final report = QueryReport(
+      sql: sql,
+      plan: plan,
+      issues: issues,
+      callSite: callSite,
+    );
+    _reports.add(report);
+    (options.onIssue ?? print)(report);
+  }
+
+  PlanAnalyzer _analyzer(Set<String>? knownTables) => _FilteredAnalyzer(
+    checks: options.checks,
+    allowTables: options.allowTables,
+    knownTables: knownTables,
+  );
+
+  static Future<Set<String>> _tables(QueryExecutor executor) async {
+    final rows = await executor.runSelect(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' "
+      "UNION SELECT name FROM sqlite_temp_schema WHERE type = 'table'",
+      const [],
+    );
+    return {for (final r in rows) r['name']! as String};
+  }
+
+  // Matched against the frame's `(uri:line:col)` part. `(dart:` and not
+  // `dart:`, since every file location ends in `.dart:<line>`.
+  static const _skipFrames = [
+    '(package:drift/',
+    '(package:drift_query_doctor/',
+    '(dart:',
+  ];
+
+  static String? _callSite(StackTrace trace) {
+    for (final line in trace.toString().split('\n')) {
+      final frame = line.trim();
+      if (!frame.startsWith('#') || _skipFrames.any(frame.contains)) continue;
+      // `#3      main.<fn> (package:app/foo.dart:12:3)` -> keep the part
+      // after the frame number.
+      return frame.replaceFirst(RegExp(r'^#\d+\s+'), '');
+    }
+    return null;
+  }
+}
+
+/// A [PlanAnalyzer] that only keeps the issue kinds in [checks].
+class _FilteredAnalyzer extends PlanAnalyzer {
+  const _FilteredAnalyzer({
+    required this.checks,
+    super.allowTables,
+    super.knownTables,
+  });
+
+  final Set<IssueKind> checks;
+
+  @override
+  List<QueryIssue> analyze(List<PlanRow> rows, {String? sql}) => [
+    for (final i in super.analyze(rows, sql: sql))
+      if (checks.contains(i.kind)) i,
+  ];
+}
+
+/// Whether asserts are on: true in debug builds and `dart test`, false in
+/// release and profile builds.
+bool get _assertsEnabled {
+  var enabled = false;
+  assert(enabled = true);
+  return enabled;
+}
+
+/// Attaches a [QueryDoctor] to an executor.
+extension QueryDoctorExecutor on QueryExecutor {
+  /// Returns this executor wrapped with a [QueryDoctor], or this executor
+  /// unchanged when asserts are off (release and profile builds).
+  ///
+  /// ```dart
+  /// MyDatabase(NativeDatabase.memory().withQueryDoctor());
+  /// ```
+  QueryExecutor withQueryDoctor([
+    QueryDoctorOptions options = const QueryDoctorOptions(),
+  ]) => _assertsEnabled ? interceptWith(QueryDoctor(options)) : this;
+}

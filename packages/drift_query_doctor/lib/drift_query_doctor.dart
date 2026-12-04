@@ -2,4 +2,6 @@
 /// an automatic index, in debug builds and tests.
 library;
 
+export 'src/expect_no_full_scans.dart';
 export 'src/plan_analyzer.dart';
+export 'src/query_doctor.dart';
