@@ -1,0 +1,277 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:drift_query_doctor/collector.dart';
+import 'package:drift_query_doctor/drift_query_doctor.dart';
+import 'package:drift_query_doctor/src/cli/cli.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:test/test.dart';
+
+import 'support/test_db.dart';
+
+QueryReport _report(String sql, String table) => QueryReport(
+  sql: sql,
+  callSite: 'main (test.dart 1:1)',
+  plan: [PlanRow(id: 2, parent: 0, detail: 'SCAN $table')],
+  issues: [
+    QueryIssue(kind: IssueKind.fullScan, table: table, detail: 'SCAN $table'),
+  ],
+);
+
+const _scanItems = 'SELECT * FROM "items" WHERE "title" = ?';
+const _scanTags = 'SELECT * FROM "tags" WHERE "label" = ?';
+
+/// Runs the CLI and keeps what it printed.
+Future<({int code, String out, String err})> cli(List<String> args) async {
+  final out = StringBuffer();
+  final err = StringBuffer();
+  final code = await runCli(args, out: out, err: err);
+  return (code: code, out: out.toString(), err: err.toString());
+}
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late Directory tmp;
+  late String reports;
+  setUp(() async {
+    tmp = Directory.systemTemp.createTempSync('query_doctor_cli_');
+    reports = '${tmp.path}/reports';
+    final collector = QueryReportCollector(reports)
+      ..add(_report(_scanItems, 'items'))
+      ..add(_report(_scanItems, 'items'));
+    final db = TestDb(NativeDatabase.memory());
+    await collector.addSchema(db);
+    await db.close();
+  });
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  group('report', () {
+    test('prints Markdown by default and exits 0 without --fail', () async {
+      final r = await cli(['report', reports]);
+      expect(r.code, 0);
+      expect(r.out, startsWith('# Query doctor report'));
+      expect(r.out, contains('1 statement with new issues, touching 1 of 3'));
+      expect(r.out, contains('CREATE INDEX items_title ON items (title);'));
+      expect(r.err, contains('1 new statement with issues.'));
+    });
+
+    test('--format json is versioned and has a summary', () async {
+      final r = await cli(['report', reports, '--format', 'json']);
+      final json = jsonDecode(r.out) as Map<String, Object?>;
+      expect(json['version'], 1);
+      expect(json['summary'], {
+        'newStatements': 1,
+        'knownStatements': 0,
+        'newIssuesByKind': {'fullScan': 1, 'tempBTree': 0, 'automaticIndex': 0},
+        'tablesWithNewIssues': ['items'],
+        'suggestedIndexes': 1,
+        'tables': 3,
+      });
+      expect(json.keys, [
+        'version',
+        'summary',
+        'newIssues',
+        'knownIssues',
+        'suggestedIndexes',
+        'schema',
+      ]);
+    });
+
+    test('--out picks the format from the extension', () async {
+      final md = '${tmp.path}/out/QUERY_DOCTOR.md';
+      final json = '${tmp.path}/out/report.json';
+      expect((await cli(['report', reports, '-o', md])).code, 0);
+      expect((await cli(['report', reports, '-o', json])).code, 0);
+      expect(File(md).readAsStringSync(), startsWith('# Query doctor'));
+      expect(jsonDecode(File(json).readAsStringSync()), isA<Map>());
+    });
+
+    test('--fail exits 1 on issues', () async {
+      final r = await cli(['report', reports, '--fail']);
+      expect(r.code, ExitCode.issues);
+      expect(r.err, contains('Failing'));
+    });
+
+    test(
+      'baseline: accept current issues, then fail only on new ones',
+      () async {
+        final baseline = '${tmp.path}/baseline.json';
+        final update = await cli([
+          'report',
+          reports,
+          '--baseline',
+          baseline,
+          '--update-baseline',
+        ]);
+        expect(update.code, 0);
+        expect(jsonDecode(File(baseline).readAsStringSync()), {
+          'version': 1,
+          'accepted': [
+            {'sql': _scanItems, 'kind': 'fullScan', 'table': 'items'},
+          ],
+        });
+
+        final clean = await cli(['report', reports, '-b', baseline, '--fail']);
+        expect(clean.code, 0);
+        expect(clean.out, contains('No new issues, 1 known statement'));
+        expect(clean.out, contains('## Known issues (baseline)'));
+
+        QueryReportCollector(reports).add(_report(_scanTags, 'tags'));
+        final dirty = await cli(['report', reports, '-b', baseline, '--fail']);
+        expect(dirty.code, ExitCode.issues);
+        expect(dirty.out, contains('### `tags`'));
+        expect(dirty.out, isNot(contains('### `items`')));
+      },
+    );
+
+    test('--checks and --allow-tables filter what is reported', () async {
+      final allowed = await cli([
+        'report',
+        reports,
+        '--allow-tables',
+        'items',
+        '--fail',
+      ]);
+      expect(allowed.code, 0);
+      final sortsOnly = await cli([
+        'report',
+        reports,
+        '--checks',
+        'tempBTree',
+        '--fail',
+      ]);
+      expect(sortsOnly.code, 0);
+    });
+
+    test('--link draws a convention join', () async {
+      final r = await cli([
+        'report',
+        reports,
+        '--link',
+        'statuses.code=items.category',
+      ]);
+      expect(r.out, contains('statuses }o..|| items'));
+    });
+
+    test('errors: usage 64, bad data 65, missing input 66', () async {
+      expect((await cli(['report'])).code, ExitCode.usage);
+      expect((await cli(['report', reports, 'extra'])).code, ExitCode.usage);
+      expect(
+        (await cli(['report', reports, '--checks', 'nope'])).code,
+        ExitCode.usage,
+      );
+      expect(
+        (await cli(['report', reports, '--update-baseline'])).code,
+        ExitCode.usage,
+      );
+      expect(
+        (await cli(['report', '${tmp.path}/nope'])).code,
+        ExitCode.noInput,
+      );
+      expect(
+        (await cli(['report', reports, '-b', '${tmp.path}/nope'])).code,
+        ExitCode.noInput,
+      );
+      File('${tmp.path}/bad.json').writeAsStringSync('{"version": 99}');
+      expect(
+        (await cli(['report', reports, '-b', '${tmp.path}/bad.json'])).code,
+        ExitCode.data,
+      );
+      expect(
+        (await cli(['report', reports, '--link', 'nope.x=items.id'])).code,
+        ExitCode.data,
+      );
+      expect((await cli(['nope'])).code, ExitCode.usage);
+    });
+  });
+
+  group('schema and explain on a sqlite file', () {
+    late String dbFile;
+    setUp(() {
+      dbFile = '${tmp.path}/app.db';
+      sqlite3.open(dbFile)
+        ..execute('''
+          CREATE TABLE recipes (id INTEGER PRIMARY KEY, status TEXT);
+          CREATE INDEX recipes_status ON recipes (status);
+          CREATE TABLE steps (id INTEGER PRIMARY KEY, recipe_id INTEGER,
+            created INTEGER);
+        ''')
+        ..close();
+    });
+
+    test('schema prints Mermaid, Markdown or JSON', () async {
+      final mermaid = await cli([
+        'schema',
+        dbFile,
+        '--link',
+        'steps.recipe_id=recipes.id',
+      ]);
+      expect(mermaid.code, 0);
+      expect(mermaid.out, startsWith('erDiagram\n'));
+      expect(mermaid.out, contains('TEXT status "index: recipes_status"'));
+      expect(mermaid.out, contains('steps }o..|| recipes'));
+
+      final md = await cli(['schema', dbFile, '-f', 'markdown']);
+      expect(md.out, contains('```mermaid\nerDiagram'));
+
+      final json = await cli(['schema', dbFile, '-f', 'json']);
+      final tables = (jsonDecode(json.out) as Map)['tables'] as List;
+      expect(tables.map((t) => (t as Map)['name']), ['steps', 'recipes']);
+    });
+
+    test('explain: an indexed lookup is OK', () async {
+      final r = await cli([
+        'explain',
+        dbFile,
+        'SELECT * FROM recipes WHERE status = ?',
+        '--fail',
+      ]);
+      expect(r.code, 0);
+      expect(r.out, contains('OK: no issues.'));
+      expect(
+        r.out,
+        contains('SEARCH recipes USING COVERING INDEX recipes_status'),
+      );
+    });
+
+    test('explain: a scan fails with --fail and suggests an index', () async {
+      const sql = 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created';
+      final text = await cli(['explain', dbFile, sql, '--fail']);
+      expect(text.code, ExitCode.issues);
+      expect(text.out, contains('fullScan on steps'));
+      expect(
+        text.out,
+        contains(
+          'CREATE INDEX steps_recipe_id_created '
+          'ON steps (recipe_id, created); -- candidate',
+        ),
+      );
+
+      final json = await cli(['explain', dbFile, sql, '-f', 'json']);
+      final map = jsonDecode(json.out) as Map<String, Object?>;
+      expect(map['version'], 1);
+      expect((map['issues']! as List).map((i) => (i as Map)['kind']), [
+        'fullScan',
+        'tempBTree',
+      ]);
+      expect(map['suggestedIndexes'], hasLength(1));
+    });
+
+    test('explain: bad SQL exits 65, missing file 66', () async {
+      expect(
+        (await cli(['explain', dbFile, 'SELEC nope'])).code,
+        ExitCode.data,
+      );
+      expect(
+        (await cli(['explain', '${tmp.path}/x.db', 'SELECT 1'])).code,
+        ExitCode.noInput,
+      );
+      expect(
+        (await cli(['schema', '${tmp.path}/x.db'])).code,
+        ExitCode.noInput,
+      );
+    });
+  });
+}

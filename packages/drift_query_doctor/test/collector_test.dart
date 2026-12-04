@@ -6,7 +6,6 @@ import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:drift_query_doctor/collector.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
-import 'package:drift_query_doctor/src/report_cli.dart';
 import 'package:test/test.dart';
 
 import 'support/test_db.dart';
@@ -91,72 +90,5 @@ void main() {
       QueryReportCollector.readSchema(dir.path).tables.map((t) => t.name),
       ['items', 'statuses', 'tags'],
     );
-  });
-
-  group('report command', () {
-    setUp(() async {
-      final collector = QueryReportCollector(dir.path);
-      collector
-        ..add(_report('SELECT * FROM "items" WHERE "title" = ?'))
-        ..add(_report('SELECT * FROM "items" WHERE "title" = ?'));
-      final db = TestDb(NativeDatabase.memory());
-      addTearDown(db.close);
-      await collector.addSchema(db);
-    });
-
-    test('--out FILE.md writes Markdown', () {
-      final out = StringBuffer();
-      final md = '${dir.path}/QUERY_DOCTOR.md';
-      expect(runReport([dir.path, '--out', md], stdoutSink: out), 0);
-      final text = File(md).readAsStringSync();
-      expect(text, contains('1 statement with issues, touching 1 of 3'));
-      expect(text, contains('```mermaid'));
-      expect(text, contains('CREATE INDEX items_title ON items (title);'));
-      expect(out.toString(), contains('Wrote 1 statements'));
-    });
-
-    test('--out FILE.json writes JSON', () {
-      final path = '${dir.path}/report.json';
-      expect(
-        runReport([dir.path, '--out', path], stdoutSink: StringBuffer()),
-        0,
-      );
-      final json = jsonDecode(File(path).readAsStringSync()) as Map;
-      expect(json['issues'], hasLength(1));
-    });
-
-    test('without --out prints Markdown', () {
-      final out = StringBuffer();
-      expect(runReport([dir.path], stdoutSink: out), 0);
-      expect(out.toString(), startsWith('# Query doctor report'));
-    });
-
-    test('--link draws a convention join; a bad one exits 64', () {
-      final out = StringBuffer();
-      expect(
-        runReport([
-          dir.path,
-          '--link',
-          'statuses.code=items.category',
-        ], stdoutSink: out),
-        0,
-      );
-      expect(out.toString(), contains('statuses }o..|| items'));
-      expect(
-        runReport(
-          [dir.path, '--link', 'nope.x=items.id'],
-          stdoutSink: StringBuffer(),
-          stderrSink: StringBuffer(),
-        ),
-        64,
-      );
-    });
-
-    test('bad usage exits 64, missing directory 66', () {
-      final err = StringBuffer();
-      expect(runReport([], stderrSink: err), 64);
-      expect(runReport(['a', 'b'], stderrSink: err), 64);
-      expect(runReport(['${dir.path}/nope'], stderrSink: err), 66);
-    });
   });
 }

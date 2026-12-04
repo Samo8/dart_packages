@@ -149,7 +149,26 @@ class SchemaMap {
   final List<SchemaTable> tables;
 
   /// Reads the schema of [db].
-  static Future<SchemaMap> read(DatabaseConnectionUser db) async {
+  static Future<SchemaMap> read(DatabaseConnectionUser db) => readWith(
+    (sql, args) async => [
+      for (final r
+          in await db
+              .customSelect(
+                sql,
+                variables: [for (final a in args) Variable.withString(a)],
+              )
+              .get())
+        r.data,
+    ],
+  );
+
+  /// Reads the schema through [select], which runs one `SELECT` with string
+  /// arguments and returns its rows. Use it for a database opened without
+  /// drift, such as a `.sqlite` file opened with `package:sqlite3`.
+  static Future<SchemaMap> readWith(
+    Future<List<Map<String, Object?>>> Function(String sql, List<String> args)
+    select,
+  ) async {
     // Sorted in Dart, not with ORDER BY: a sort in SQL would show up as a
     // temp B-tree when the doctor is attached to the same database.
     Future<List<Map<String, Object?>>> rows(
@@ -157,12 +176,7 @@ class SchemaMap {
       String? arg,
       List<String> orderBy,
     ) async {
-      final result = await db
-          .customSelect(
-            sql,
-            variables: [if (arg != null) Variable.withString(arg)],
-          )
-          .get();
+      final result = await select(sql, [?arg]);
       int compare(Map<String, Object?> a, Map<String, Object?> b) {
         for (final key in orderBy) {
           final c = (a[key]! as Comparable<Object>).compareTo(b[key]!);
@@ -171,7 +185,7 @@ class SchemaMap {
         return 0;
       }
 
-      return [for (final r in result) r.data]..sort(compare);
+      return [...result]..sort(compare);
     }
 
     final names = [

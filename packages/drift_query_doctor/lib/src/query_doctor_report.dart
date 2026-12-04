@@ -1,9 +1,12 @@
+import 'baseline.dart';
 import 'index_suggestion.dart';
+import 'plan_analyzer.dart';
 import 'query_doctor.dart';
 import 'schema_map.dart';
 
-/// A report for developers and agents: the schema diagram, issues grouped by
-/// table and suggested indexes.
+/// A report for developers, agents and CI: the schema diagram, issues
+/// grouped by table, suggested indexes and, with a [baseline], which issues
+/// are new.
 ///
 /// ```dart
 /// final report = QueryDoctorReport(
@@ -17,19 +20,48 @@ class QueryDoctorReport {
     required this.schema,
     required this.reports,
     this.links = const {},
+    this.baseline,
   });
 
+  /// The version of the [toJson] shape. It changes only when a field is
+  /// removed or changes meaning; new fields can appear at any time.
+  static const formatVersion = 1;
+
   final SchemaMap schema;
+
+  /// Every statement with issues, new and known.
   final List<QueryReport> reports;
 
   /// Convention joins to draw in the diagram; see [SchemaMap.toMermaid].
   final Map<String, String> links;
 
-  /// Statements with issues, keyed by the tables they touch. Statements whose
-  /// only issue is a temp B-tree, which names no table, are under `null`.
-  Map<String?, List<QueryReport>> get byTable {
+  /// Issues accepted earlier. Without one, every issue is new.
+  final Baseline? baseline;
+
+  /// Statements with issues the [baseline] does not accept, holding only
+  /// those issues.
+  List<QueryReport> get newReports => _split(accepted: false);
+
+  /// Statements with issues the [baseline] accepts, holding only those.
+  List<QueryReport> get knownReports => _split(accepted: true);
+
+  /// Whether any issue is not in the [baseline]: what a CI gate fails on.
+  bool get hasNewIssues => newReports.isNotEmpty;
+
+  List<QueryReport> _split({required bool accepted}) {
+    final b = baseline;
+    return [
+      for (final r in reports)
+        ?r.where((i) => (b?.accepts(r.sql, i) ?? false) == accepted),
+    ];
+  }
+
+  /// Statements in [of] (default: [newReports]), keyed by the tables they
+  /// touch. Statements whose only issue is a temp B-tree, which names no
+  /// table, are under `null`.
+  Map<String?, List<QueryReport>> byTable([List<QueryReport>? of]) {
     final groups = <String?, List<QueryReport>>{};
-    for (final r in reports) {
+    for (final r in of ?? newReports) {
       final tables = {for (final i in r.issues) i.table}..remove(null);
       for (final t in tables.isEmpty ? const <String?>[null] : tables) {
         (groups[t] ??= []).add(r);
@@ -38,9 +70,10 @@ class QueryDoctorReport {
     return groups;
   }
 
-  /// Indexes that would likely remove the issues: firm ones from automatic
-  /// indexes first, then candidates read from `WHERE` / `ORDER BY`. Columns
-  /// that an existing index already starts with are left out.
+  /// Indexes that would likely remove the issues in [newReports]: firm ones
+  /// from automatic indexes first, then candidates read from `WHERE` /
+  /// `ORDER BY`. Columns that an existing index already starts with are left
+  /// out.
   List<IndexSuggestion> get suggestedIndexes {
     final existing = {
       for (final t in schema.tables)
@@ -52,7 +85,7 @@ class QueryDoctorReport {
     }
 
     final all = {
-      for (final r in reports) ...IndexSuggestion.forReport(r),
+      for (final r in newReports) ...IndexSuggestion.forReport(r),
     }.where((s) => !covered(s)).toList();
     return [
       ...all.where((s) => !s.candidate),
@@ -60,76 +93,106 @@ class QueryDoctorReport {
     ];
   }
 
+  /// Counts for a quick look, e.g. by a CI step or an agent.
+  Map<String, Object?> get summary {
+    final news = newReports;
+    final newIssues = news.expand((r) => r.issues).toList();
+    return {
+      'newStatements': news.length,
+      'knownStatements': knownReports.length,
+      'newIssuesByKind': {
+        for (final kind in IssueKind.values)
+          kind.name: newIssues.where((i) => i.kind == kind).length,
+      },
+      'tablesWithNewIssues': byTable(news).keys.whereType<String>().toList()
+        ..sort(),
+      'suggestedIndexes': suggestedIndexes.length,
+      'tables': schema.tables.length,
+    };
+  }
+
+  /// A stable shape for tools and agents. `version` is [formatVersion].
   Map<String, Object?> toJson() => {
-    'schema': schema.toJson(),
-    'issues': [for (final r in reports) r.toJson()],
+    'version': formatVersion,
+    'summary': summary,
+    'newIssues': [for (final r in newReports) r.toJson()],
+    'knownIssues': [for (final r in knownReports) r.toJson()],
     'suggestedIndexes': [for (final s in suggestedIndexes) s.toJson()],
+    'schema': schema.toJson(),
   };
 
   String toMarkdown() {
-    final groups = byTable;
+    final news = newReports;
+    final known = knownReports;
+    final groups = byTable(news);
     final tables = groups.keys.whereType<String>().toList()..sort();
-    final count =
-        '${reports.length} statement${reports.length == 1 ? '' : 's'} with '
-        'issues';
+    String plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
+
     final out = StringBuffer()
       ..writeln('# Query doctor report')
-      ..writeln();
-    if (schema.tables.isEmpty) {
-      out.writeln('$count.');
-    } else {
+      ..writeln()
+      ..write(
+        news.isEmpty
+            ? 'No new issues'
+            : '${plural(news.length, 'statement')} with new issues',
+      );
+    if (baseline != null) {
+      out.write(', ${plural(known.length, 'known statement')} in the baseline');
+    }
+    if (schema.tables.isNotEmpty) {
+      out.write(
+        ', touching ${tables.length} of '
+        '${plural(schema.tables.length, 'table')}',
+      );
+    }
+    out.writeln('.');
+
+    if (schema.tables.isNotEmpty) {
       out
-        ..writeln(
-          '$count, touching ${tables.length} of ${schema.tables.length} '
-          'tables.',
-        )
         ..writeln()
         ..writeln('## Schema')
         ..writeln()
         ..writeln('```mermaid')
         ..write(schema.toMermaid(links: links))
-        ..writeln('```')
-        ..writeln()
-        ..writeln(
-          tables.isEmpty
-              ? 'No table has issues.'
-              : 'Tables with issues: ${tables.map((t) => '`$t`').join(', ')}.',
-        );
-    }
-
-    void section(String title, List<QueryReport> rs) {
-      out
-        ..writeln()
-        ..writeln('### $title');
-      for (final r in rs) {
-        final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
+        ..writeln('```');
+      if (tables.isNotEmpty) {
         out
           ..writeln()
           ..writeln(
-            '- **$kinds**${r.callSite == null ? '' : ' at `${r.callSite}`'}',
-          )
-          ..writeln()
-          ..writeln('  ```sql')
-          ..writeln('  ${r.sql}')
-          ..writeln('  ```')
-          ..writeln()
-          ..writeln('  ```text');
-        for (final line in r.planText.split('\n')) {
-          out.writeln('  $line');
-        }
-        out.writeln('  ```');
+            'Tables with new issues: '
+            '${tables.map((t) => '`$t`').join(', ')}.',
+          );
       }
     }
 
-    if (reports.isNotEmpty) {
+    void entry(QueryReport r) {
+      final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
       out
         ..writeln()
-        ..writeln('## Issues by table');
-      for (final t in tables) {
-        section('`$t`', groups[t]!);
+        ..writeln(
+          '- **$kinds**${r.callSite == null ? '' : ' at `${r.callSite}`'}',
+        )
+        ..writeln()
+        ..writeln('  ```sql')
+        ..writeln('  ${r.sql}')
+        ..writeln('  ```')
+        ..writeln()
+        ..writeln('  ```text');
+      for (final line in r.planText.split('\n')) {
+        out.writeln('  $line');
       }
-      if (groups[null] case final sortOnly?) {
-        section('Sorts without an index', sortOnly);
+      out.writeln('  ```');
+    }
+
+    if (news.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('## New issues by table');
+      for (final t in [...tables, if (groups.containsKey(null)) null]) {
+        out
+          ..writeln()
+          ..writeln(t == null ? '### Sorts without an index' : '### `$t`');
+        groups[t]!.forEach(entry);
       }
     }
 
@@ -152,6 +215,24 @@ class QueryDoctorReport {
         out.writeln(s.sql);
       }
       out.writeln('```');
+    }
+
+    if (known.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('## Known issues (baseline)')
+        ..writeln()
+        ..writeln(
+          '<details><summary>${plural(known.length, 'statement')}</summary>',
+        )
+        ..writeln();
+      for (final r in known) {
+        final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
+        out.writeln('- $kinds: `${r.sql}`');
+      }
+      out
+        ..writeln()
+        ..writeln('</details>');
     }
     return out.toString();
   }

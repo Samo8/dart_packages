@@ -110,7 +110,7 @@ void main() {
       });
 
       final report = QueryDoctorReport(schema: schema, reports: doctor.reports);
-      expect(report.byTable.keys, containsAll(['items', 'tags']));
+      expect(report.byTable().keys, containsAll(['items', 'tags']));
       // Firm (automatic index) first, then candidates. items_category does
       // not cover (category, title): it would still sort.
       expect(report.suggestedIndexes.map((s) => s.toString()), [
@@ -122,12 +122,19 @@ void main() {
 
       final md = report.toMarkdown();
       expect(md, contains('```mermaid\nerDiagram'));
-      expect(md, contains('Tables with issues: `items`, `tags`.'));
+      expect(md, contains('Tables with new issues: `items`, `tags`.'));
       expect(md, contains('### `items`'));
       expect(md, contains('SCAN items'));
       expect(md, contains('## Suggested indexes'));
       expect(md, contains('-- Candidates read from WHERE / ORDER BY'));
-      expect(report.toJson().keys, ['schema', 'issues', 'suggestedIndexes']);
+      expect(report.toJson().keys, [
+        'version',
+        'summary',
+        'newIssues',
+        'knownIssues',
+        'suggestedIndexes',
+        'schema',
+      ]);
     });
   });
 }

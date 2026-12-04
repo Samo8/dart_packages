@@ -84,6 +84,14 @@ class QueryReport {
     ],
   };
 
+  /// A copy holding only the issues that pass [test], or null if none do.
+  QueryReport? where(bool Function(QueryIssue issue) test) {
+    final kept = issues.where(test).toList();
+    if (kept.isEmpty) return null;
+    if (kept.length == issues.length) return this;
+    return QueryReport(sql: sql, plan: plan, issues: kept, callSite: callSite);
+  }
+
   /// The plan as an indented tree, one row per line.
   String get planText {
     final depth = <int, int>{0: -1};

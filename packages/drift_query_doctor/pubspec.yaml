@@ -7,7 +7,11 @@ resolution: workspace
 environment:
   sdk: ^3.9.0
 
+executables:
+  drift_query_doctor:
+
 dependencies:
+  args: ^2.5.0
   drift: ^2.34.0
   sqlite3: ^3.3.0
   stack_trace: ^1.11.0
