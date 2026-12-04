@@ -48,11 +48,12 @@ void main() {
     expect(table('statuses').indexes.single.origin, 'pk');
   });
 
-  test('toMermaid draws an erDiagram with keys, indexes and relations', () {
+  test('toMermaid draws an erDiagram with keys and relations', () {
     final mermaid = schema.toMermaid();
     expect(mermaid, startsWith('erDiagram\n'));
     expect(mermaid, contains('    INTEGER id PK\n'));
-    expect(mermaid, contains('    TEXT category "index: items_category"\n'));
+    expect(mermaid, contains('    TEXT category\n'));
+    expect(mermaid, isNot(contains('index')));
     expect(mermaid, contains('    INTEGER item_id FK\n'));
     expect(mermaid, contains('  tags }o--|| items : "item_id -> id"\n'));
     expect(mermaid, contains('  audit }o--|| items : "item_id -> id"\n'));

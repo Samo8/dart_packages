@@ -212,7 +212,7 @@ void main() {
       ]);
       expect(mermaid.code, 0);
       expect(mermaid.out, startsWith('erDiagram\n'));
-      expect(mermaid.out, contains('TEXT status "index: recipes_status"'));
+      expect(mermaid.out, contains('    TEXT status\n'));
       expect(mermaid.out, contains('steps }o..|| recipes'));
 
       final md = await cli(['schema', dbFile, '-f', 'markdown']);

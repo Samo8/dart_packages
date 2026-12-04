@@ -285,8 +285,8 @@ class SchemaMap {
 
   /// A Mermaid `erDiagram` that GitHub and most IDEs draw as a diagram.
   ///
-  /// Columns are marked `PK` / `FK`, and the comment names the indexes that
-  /// start with the column, so you can see which filters are cheap.
+  /// Columns are marked `PK` / `FK`. Index names are left out, so GitHub
+  /// draws narrow boxes; [toJson] and the HTML diagram list them.
   ///
   /// [links] connects tables that join by convention instead of a declared
   /// foreign key, as `{'child.column': 'parent.column'}`. They are drawn
@@ -306,13 +306,8 @@ class SchemaMap {
           if (c.primaryKey > 0) 'PK',
           if (fkColumns.contains(c.name)) 'FK',
         ];
-        final indexes = [
-          for (final i in t.indexes)
-            if (i.columns.isNotEmpty && i.columns.first == c.name) i.name,
-        ];
         out.write('    ${_id(c.type.isEmpty ? 'ANY' : c.type)} ${_id(c.name)}');
         if (keys.isNotEmpty) out.write(' ${keys.join(', ')}');
-        if (indexes.isNotEmpty) out.write(' "index: ${indexes.join(', ')}"');
         out.writeln();
       }
       out.writeln('  }');
