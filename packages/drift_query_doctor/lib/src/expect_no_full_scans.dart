@@ -35,6 +35,7 @@ Future<T> expectNoFullScans<T>(
   DatabaseConnectionUser db,
   Future<T> Function() action, {
   Set<String> allowTables = const {},
+  String? callSitePackage,
   Set<IssueKind> checks = const {
     IssueKind.fullScan,
     IssueKind.tempBTree,
@@ -45,6 +46,7 @@ Future<T> expectNoFullScans<T>(
     QueryDoctorOptions(
       checks: checks,
       allowTables: allowTables,
+      callSitePackage: callSitePackage,
       onIssue: (_) {},
     ),
   );

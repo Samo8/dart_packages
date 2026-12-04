@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
+import 'package:stack_trace/stack_trace.dart';
 import 'package:test/test.dart';
 
 import 'support/test_db.dart';
@@ -143,6 +144,31 @@ void main() {
       expect(report.toJson()['issues'], [
         {'kind': 'fullScan', 'table': 'items', 'detail': 'SCAN items'},
       ]);
+    });
+
+    test('call site under Chain.capture, as flutter_test runs tests', () async {
+      await Chain.capture(() async {
+        await (db.select(db.items)..where((t) => t.title.equals('x'))).get();
+      });
+      final callSite = reports.single.callSite!;
+      expect(callSite, contains('query_doctor_test.dart'));
+      expect(callSite, isNot(contains('stack_trace')));
+    });
+
+    test('callSitePackage picks the first frame from that package', () async {
+      final picked = <QueryReport>[];
+      final other = TestDb(
+        NativeDatabase.memory().withQueryDoctor(
+          // Any package on the stack works; test_api always is, below the
+          // test body, and is otherwise skipped.
+          QueryDoctorOptions(callSitePackage: 'test_api', onIssue: picked.add),
+        ),
+      );
+      addTearDown(other.close);
+      await (other.select(
+        other.items,
+      )..where((t) => t.title.equals('x'))).get();
+      expect(picked.single.callSite, contains('package:test_api/'));
     });
   });
 

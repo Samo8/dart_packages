@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:stack_trace/stack_trace.dart';
 
 import 'plan_analyzer.dart';
 
@@ -12,6 +13,7 @@ class QueryDoctorOptions {
     },
     this.allowTables = const {},
     this.checkWrites = true,
+    this.callSitePackage,
     this.onIssue,
   });
 
@@ -24,6 +26,11 @@ class QueryDoctorOptions {
   /// Whether `UPDATE` and `DELETE` statements are explained too. Their
   /// `WHERE` clauses can scan just like a `SELECT`.
   final bool checkWrites;
+
+  /// The app's package name, e.g. `my_app`. When set, the call site is the
+  /// first stack frame from this package, so a query made inside a shared
+  /// helper still points at the app code that asked for it.
+  final String? callSitePackage;
 
   /// Called once per distinct SQL statement that has issues. Defaults to
   /// printing [QueryReport.toString].
@@ -159,18 +166,21 @@ class QueryDoctor extends QueryInterceptor {
     Future<T> Function() run,
   ) {
     if (executor.dialect != SqlDialect.sqlite || !_seen.add(sql)) return run();
-    final trace = StackTrace.current;
-    return _check(executor, sql, args, trace).then((_) => run());
+    // Under Chain.capture (as in flutter_test) this is the whole async
+    // chain; elsewhere it is the plain VM trace.
+    final callSite = _callSite(
+      Chain.forTrace(StackTrace.current),
+      options.callSitePackage,
+    );
+    return _check(executor, sql, args, callSite).then((_) => run());
   }
 
   Future<void> _check(
     QueryExecutor executor,
     String sql,
     List<Object?> args,
-    StackTrace trace,
+    String? callSite,
   ) async {
-    final callSite = _callSite(trace);
-
     final List<PlanRow> plan;
     try {
       plan = [
@@ -218,23 +228,38 @@ class QueryDoctor extends QueryInterceptor {
     return {for (final r in rows) r['name']! as String};
   }
 
-  // Matched against the frame's `(uri:line:col)` part. `(dart:` and not
-  // `dart:`, since every file location ends in `.dart:<line>`.
-  static const _skipFrames = [
-    '(package:drift/',
-    '(package:drift_query_doctor/',
-    '(dart:',
-  ];
+  /// Packages whose frames are never the call site: drift, this package,
+  /// and the test frameworks that wrap every test body.
+  static const _skipPackages = {
+    'drift',
+    'drift_query_doctor',
+    'stack_trace',
+    'matcher',
+    'test',
+    'test_api',
+    'test_core',
+    'flutter_test',
+  };
 
-  static String? _callSite(StackTrace trace) {
-    for (final line in trace.toString().split('\n')) {
-      final frame = line.trim();
-      if (!frame.startsWith('#') || _skipFrames.any(frame.contains)) continue;
-      // `#3      main.<fn> (package:app/foo.dart:12:3)` -> keep the part
-      // after the frame number.
-      return frame.replaceFirst(RegExp(r'^#\d+\s+'), '');
+  static String? _callSite(Chain chain, String? preferPackage) {
+    final frames = [
+      for (final trace in chain.traces)
+        for (final frame in trace.frames)
+          if (!frame.isCore) frame,
+    ];
+    Frame? pick(bool Function(Frame) test) {
+      for (final f in frames) {
+        if (test(f)) return f;
+      }
+      return null;
     }
-    return null;
+
+    final frame =
+        (preferPackage == null
+            ? null
+            : pick((f) => f.package == preferPackage)) ??
+        pick((f) => !_skipPackages.contains(f.package));
+    return frame == null ? null : '${frame.member} (${frame.location})';
   }
 }
 
