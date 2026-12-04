@@ -1,0 +1,105 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:drift/drift.dart';
+
+import 'query_doctor.dart';
+import 'schema_map.dart';
+
+/// Unique per isolate: top-level finals are initialized once per isolate.
+final String _isolateId =
+    '$pid-${DateTime.now().microsecondsSinceEpoch}-'
+    '${Random().nextInt(1 << 32).toRadixString(36)}';
+
+/// Writes [QueryReport]s as JSON lines into [directory], so reports from
+/// every test file of a run can be merged afterwards with
+/// `dart run drift_query_doctor:report <directory>`.
+///
+/// Each isolate writes its own file: test files run in separate isolates,
+/// and appends from several of them to one file can interleave and corrupt
+/// a line.
+///
+/// ```dart
+/// final collector = QueryReportCollector('build/query_doctor');
+/// final db = AppDb(
+///   NativeDatabase.memory().withQueryDoctor(
+///     QueryDoctorOptions(onIssue: collector.add),
+///   ),
+/// );
+/// ```
+///
+/// Reports are appended, so delete [directory] before a run to start fresh.
+class QueryReportCollector {
+  QueryReportCollector(String directory) : directory = Directory(directory) {
+    this.directory.createSync(recursive: true);
+  }
+
+  final Directory directory;
+
+  File get _reports => File('${directory.path}/reports-$_isolateId.jsonl');
+
+  /// Appends [report] as one line. Usable directly as
+  /// [QueryDoctorOptions.onIssue].
+  void add(QueryReport report) {
+    _reports.writeAsStringSync(
+      '${jsonEncode(report.toJson())}\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  }
+
+  /// Saves the schema of [db], so the merged report can draw it.
+  Future<void> addSchema(DatabaseConnectionUser db) async {
+    final schema = await SchemaMap.read(db);
+    // Write then rename, so a reader never sees half a file.
+    final tmp = File('${directory.path}/.schema-$_isolateId.json.tmp');
+    tmp.writeAsStringSync(jsonEncode(schema.toJson()), flush: true);
+    tmp.renameSync('${directory.path}/schema-$_isolateId.json');
+  }
+
+  /// All reports in [directory], merged by SQL (the first one seen wins) and
+  /// sorted by SQL for stable output.
+  static List<QueryReport> readReports(String directory) {
+    final bySql = <String, QueryReport>{};
+    for (final file in _files(directory, 'reports-', '.jsonl')) {
+      for (final line in file.readAsLinesSync()) {
+        if (line.trim().isEmpty) continue;
+        final report = QueryReport.fromJson(
+          jsonDecode(line) as Map<String, Object?>,
+        );
+        bySql.putIfAbsent(report.sql, () => report);
+      }
+    }
+    return [for (final sql in bySql.keys.toList()..sort()) bySql[sql]!];
+  }
+
+  /// The schemas in [directory] merged by table name, or an empty map if
+  /// none was saved.
+  static SchemaMap readSchema(String directory) {
+    final tables = <String, SchemaTable>{};
+    for (final file in _files(directory, 'schema-', '.json')) {
+      final schema = SchemaMap.fromJson(
+        jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
+      );
+      for (final t in schema.tables) {
+        tables.putIfAbsent(t.name, () => t);
+      }
+    }
+    return SchemaMap([
+      for (final n in tables.keys.toList()..sort()) tables[n]!,
+    ]);
+  }
+
+  static List<File> _files(String directory, String prefix, String suffix) {
+    final dir = Directory(directory);
+    if (!dir.existsSync()) return const [];
+    return [
+      for (final e in dir.listSync())
+        if (e is File &&
+            e.uri.pathSegments.last.startsWith(prefix) &&
+            e.path.endsWith(suffix))
+          e,
+    ]..sort((a, b) => a.path.compareTo(b.path));
+  }
+}

@@ -46,6 +46,24 @@ class QueryReport {
     this.callSite,
   });
 
+  /// Reads a report back from [toJson], e.g. from a collector's file.
+  factory QueryReport.fromJson(Map<String, Object?> json) => QueryReport(
+    sql: json['sql']! as String,
+    callSite: json['callSite'] as String?,
+    issues: [
+      for (final i in (json['issues']! as List).cast<Map<String, Object?>>())
+        QueryIssue(
+          kind: IssueKind.values.byName(i['kind']! as String),
+          table: i['table'] as String?,
+          detail: i['detail']! as String,
+        ),
+    ],
+    plan: [
+      for (final r in (json['plan']! as List).cast<Map<String, Object?>>())
+        PlanRow.fromMap(r),
+    ],
+  );
+
   final String sql;
   final List<PlanRow> plan;
   final List<QueryIssue> issues;

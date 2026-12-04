@@ -62,26 +62,33 @@ class QueryDoctorReport {
   String toMarkdown() {
     final groups = byTable;
     final tables = groups.keys.whereType<String>().toList()..sort();
+    final count =
+        '${reports.length} statement${reports.length == 1 ? '' : 's'} with '
+        'issues';
     final out = StringBuffer()
       ..writeln('# Query doctor report')
-      ..writeln()
-      ..writeln(
-        '${reports.length} statement${reports.length == 1 ? '' : 's'} with '
-        'issues, touching ${tables.length} of ${schema.tables.length} '
-        'tables.',
-      )
-      ..writeln()
-      ..writeln('## Schema')
-      ..writeln()
-      ..writeln('```mermaid')
-      ..write(schema.toMermaid())
-      ..writeln('```')
-      ..writeln()
-      ..writeln(
-        tables.isEmpty
-            ? 'No table has issues.'
-            : 'Tables with issues: ${tables.map((t) => '`$t`').join(', ')}.',
-      );
+      ..writeln();
+    if (schema.tables.isEmpty) {
+      out.writeln('$count.');
+    } else {
+      out
+        ..writeln(
+          '$count, touching ${tables.length} of ${schema.tables.length} '
+          'tables.',
+        )
+        ..writeln()
+        ..writeln('## Schema')
+        ..writeln()
+        ..writeln('```mermaid')
+        ..write(schema.toMermaid())
+        ..writeln('```')
+        ..writeln()
+        ..writeln(
+          tables.isEmpty
+              ? 'No table has issues.'
+              : 'Tables with issues: ${tables.map((t) => '`$t`').join(', ')}.',
+        );
+    }
 
     void section(String title, List<QueryReport> rs) {
       out

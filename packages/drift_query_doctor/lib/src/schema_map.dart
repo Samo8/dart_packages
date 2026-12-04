@@ -9,6 +9,13 @@ class SchemaColumn {
     required this.primaryKey,
   });
 
+  factory SchemaColumn.fromJson(Map<String, Object?> json) => SchemaColumn(
+    name: json['name']! as String,
+    type: json['type']! as String,
+    notNull: json['notNull']! as bool,
+    primaryKey: json['primaryKey']! as int,
+  );
+
   final String name;
 
   /// The declared type, e.g. `INTEGER` or `TEXT`; empty if none was given.
@@ -34,6 +41,13 @@ class SchemaIndex {
     required this.unique,
     required this.origin,
   });
+
+  factory SchemaIndex.fromJson(Map<String, Object?> json) => SchemaIndex(
+    name: json['name']! as String,
+    columns: (json['columns']! as List).cast<String>(),
+    unique: json['unique']! as bool,
+    origin: json['origin']! as String,
+  );
 
   final String name;
 
@@ -61,6 +75,13 @@ class SchemaForeignKey {
     required this.to,
   });
 
+  factory SchemaForeignKey.fromJson(Map<String, Object?> json) =>
+      SchemaForeignKey(
+        from: json['from']! as String,
+        table: json['table']! as String,
+        to: json['to'] as String?,
+      );
+
   /// Column in the referencing table.
   final String from;
 
@@ -81,6 +102,23 @@ class SchemaTable {
     required this.foreignKeys,
   });
 
+  factory SchemaTable.fromJson(Map<String, Object?> json) => SchemaTable(
+    name: json['name']! as String,
+    columns: [
+      for (final c in (json['columns']! as List).cast<Map<String, Object?>>())
+        SchemaColumn.fromJson(c),
+    ],
+    indexes: [
+      for (final i in (json['indexes']! as List).cast<Map<String, Object?>>())
+        SchemaIndex.fromJson(i),
+    ],
+    foreignKeys: [
+      for (final f
+          in (json['foreignKeys']! as List).cast<Map<String, Object?>>())
+        SchemaForeignKey.fromJson(f),
+    ],
+  );
+
   final String name;
   final List<SchemaColumn> columns;
   final List<SchemaIndex> indexes;
@@ -100,6 +138,12 @@ class SchemaTable {
 /// that drift's generated code does not know about.
 class SchemaMap {
   const SchemaMap(this.tables);
+
+  /// Reads a schema back from [toJson].
+  factory SchemaMap.fromJson(Map<String, Object?> json) => SchemaMap([
+    for (final t in (json['tables']! as List).cast<Map<String, Object?>>())
+      SchemaTable.fromJson(t),
+  ]);
 
   /// Tables sorted by name. sqlite's own `sqlite_*` tables are left out.
   final List<SchemaTable> tables;
