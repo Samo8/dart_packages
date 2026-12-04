@@ -5,3 +5,5 @@ library;
 export 'src/expect_no_full_scans.dart';
 export 'src/plan_analyzer.dart';
 export 'src/query_doctor.dart';
+export 'src/query_doctor_report.dart';
+export 'src/schema_map.dart';

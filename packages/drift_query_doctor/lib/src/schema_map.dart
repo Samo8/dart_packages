@@ -1,0 +1,240 @@
+import 'package:drift/drift.dart';
+
+/// A column read from `PRAGMA table_info`.
+class SchemaColumn {
+  const SchemaColumn({
+    required this.name,
+    required this.type,
+    required this.notNull,
+    required this.primaryKey,
+  });
+
+  final String name;
+
+  /// The declared type, e.g. `INTEGER` or `TEXT`; empty if none was given.
+  final String type;
+  final bool notNull;
+
+  /// Position in the primary key, starting at 1; 0 if not part of it.
+  final int primaryKey;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'type': type,
+    'notNull': notNull,
+    'primaryKey': primaryKey,
+  };
+}
+
+/// An index read from `PRAGMA index_list` and `PRAGMA index_info`.
+class SchemaIndex {
+  const SchemaIndex({
+    required this.name,
+    required this.columns,
+    required this.unique,
+    required this.origin,
+  });
+
+  final String name;
+
+  /// Indexed columns, in index order. Expression columns are left out.
+  final List<String> columns;
+  final bool unique;
+
+  /// `c` for `CREATE INDEX`, `u` for a `UNIQUE` constraint, `pk` for a
+  /// primary key.
+  final String origin;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'columns': columns,
+    'unique': unique,
+    'origin': origin,
+  };
+}
+
+/// A foreign key read from `PRAGMA foreign_key_list`.
+class SchemaForeignKey {
+  const SchemaForeignKey({
+    required this.from,
+    required this.table,
+    required this.to,
+  });
+
+  /// Column in the referencing table.
+  final String from;
+
+  /// Referenced table.
+  final String table;
+
+  /// Referenced column; null when it is the referenced table's primary key.
+  final String? to;
+
+  Map<String, Object?> toJson() => {'from': from, 'table': table, 'to': to};
+}
+
+class SchemaTable {
+  const SchemaTable({
+    required this.name,
+    required this.columns,
+    required this.indexes,
+    required this.foreignKeys,
+  });
+
+  final String name;
+  final List<SchemaColumn> columns;
+  final List<SchemaIndex> indexes;
+  final List<SchemaForeignKey> foreignKeys;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'columns': [for (final c in columns) c.toJson()],
+    'indexes': [for (final i in indexes) i.toJson()],
+    'foreignKeys': [for (final f in foreignKeys) f.toJson()],
+  };
+}
+
+/// Tables, columns, indexes and foreign keys of a live sqlite database.
+///
+/// Read at runtime, so it also covers tables made with `customStatement`
+/// that drift's generated code does not know about.
+class SchemaMap {
+  const SchemaMap(this.tables);
+
+  /// Tables sorted by name. sqlite's own `sqlite_*` tables are left out.
+  final List<SchemaTable> tables;
+
+  /// Reads the schema of [db].
+  static Future<SchemaMap> read(DatabaseConnectionUser db) async {
+    // Sorted in Dart, not with ORDER BY: a sort in SQL would show up as a
+    // temp B-tree when the doctor is attached to the same database.
+    Future<List<Map<String, Object?>>> rows(
+      String sql,
+      String? arg,
+      List<String> orderBy,
+    ) async {
+      final result = await db
+          .customSelect(
+            sql,
+            variables: [if (arg != null) Variable.withString(arg)],
+          )
+          .get();
+      int compare(Map<String, Object?> a, Map<String, Object?> b) {
+        for (final key in orderBy) {
+          final c = (a[key]! as Comparable<Object>).compareTo(b[key]!);
+          if (c != 0) return c;
+        }
+        return 0;
+      }
+
+      return [for (final r in result) r.data]..sort(compare);
+    }
+
+    final names = [
+      for (final r in await rows(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+        null,
+        ['name'],
+      ))
+        r['name']! as String,
+    ];
+
+    return SchemaMap([
+      for (final name in names)
+        SchemaTable(
+          name: name,
+          columns: [
+            for (final c in await rows(
+              'SELECT * FROM pragma_table_info(?)',
+              name,
+              ['cid'],
+            ))
+              SchemaColumn(
+                name: c['name']! as String,
+                type: c['type']! as String,
+                notNull: c['notnull'] == 1,
+                primaryKey: c['pk']! as int,
+              ),
+          ],
+          indexes: [
+            for (final i in await rows(
+              'SELECT * FROM pragma_index_list(?)',
+              name,
+              ['name'],
+            ))
+              SchemaIndex(
+                name: i['name']! as String,
+                unique: i['unique'] == 1,
+                origin: i['origin']! as String,
+                columns: [
+                  for (final c in await rows(
+                    'SELECT name, seqno FROM pragma_index_info(?)',
+                    i['name']! as String,
+                    ['seqno'],
+                  ))
+                    if (c['name'] case final String col) col,
+                ],
+              ),
+          ],
+          foreignKeys: [
+            for (final f in await rows(
+              'SELECT * FROM pragma_foreign_key_list(?)',
+              name,
+              ['id', 'seq'],
+            ))
+              SchemaForeignKey(
+                from: f['from']! as String,
+                table: f['table']! as String,
+                to: f['to'] as String?,
+              ),
+          ],
+        ),
+    ]);
+  }
+
+  /// A stable JSON shape for agents and tools.
+  Map<String, Object?> toJson() => {
+    'tables': [for (final t in tables) t.toJson()],
+  };
+
+  /// A Mermaid `erDiagram` that GitHub and most IDEs draw as a diagram.
+  ///
+  /// Columns are marked `PK` / `FK`, and the comment names the indexes that
+  /// start with the column, so you can see which filters are cheap.
+  String toMermaid() {
+    final out = StringBuffer('erDiagram\n');
+    for (final t in tables) {
+      final fkColumns = {for (final f in t.foreignKeys) f.from};
+      out.writeln('  ${_id(t.name)} {');
+      for (final c in t.columns) {
+        final keys = [
+          if (c.primaryKey > 0) 'PK',
+          if (fkColumns.contains(c.name)) 'FK',
+        ];
+        final indexes = [
+          for (final i in t.indexes)
+            if (i.columns.isNotEmpty && i.columns.first == c.name) i.name,
+        ];
+        out.write('    ${_id(c.type.isEmpty ? 'ANY' : c.type)} ${_id(c.name)}');
+        if (keys.isNotEmpty) out.write(' ${keys.join(', ')}');
+        if (indexes.isNotEmpty) out.write(' "index: ${indexes.join(', ')}"');
+        out.writeln();
+      }
+      out.writeln('  }');
+    }
+    for (final t in tables) {
+      for (final f in t.foreignKeys) {
+        out.writeln(
+          '  ${_id(t.name)} }o--|| ${_id(f.table)} : '
+          '"${f.from} -> ${f.to ?? 'pk'}"',
+        );
+      }
+    }
+    return out.toString();
+  }
+
+  /// Mermaid identifiers allow letters, digits, `_` and `-`.
+  static String _id(String name) =>
+      name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+}
