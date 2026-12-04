@@ -129,6 +129,35 @@ void main() {
       expect(reports, isEmpty);
     });
 
+    test('onQuery sees every statement once, clean ones too', () async {
+      final seen = <QueryReport>[];
+      final other = TestDb(
+        NativeDatabase.memory().withQueryDoctor(
+          QueryDoctorOptions(onIssue: (_) {}, onQuery: seen.add),
+        ),
+      );
+      addTearDown(other.close);
+      for (var i = 0; i < 2; i++) {
+        await (other.select(
+          other.items,
+        )..where((t) => t.category.equals('a'))).get();
+      }
+      final t = other.alias(other.tags, 't');
+      await (other.select(other.items).join([
+        innerJoin(t, t.itemId.equalsExp(other.items.id)),
+      ])..where(other.items.category.equals('a'))).get();
+
+      final selects = seen.where((r) => r.sql.startsWith('SELECT')).toList();
+      expect(
+        selects.map(
+          (r) =>
+              '${r.issues.isEmpty ? 'clean' : 'issues'} '
+              '${r.tables.join(',')}',
+        ),
+        ['clean items', 'issues items,tags'],
+      );
+    });
+
     test('reads of sqlite_master are not reported', () async {
       await db
           .customSelect(

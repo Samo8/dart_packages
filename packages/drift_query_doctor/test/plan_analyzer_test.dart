@@ -114,6 +114,20 @@ void main() {
       expect(analyze('pragma_sorted'), isEmpty);
     });
 
+    test('tablesRead lists real tables, aliases resolved', () {
+      Set<String> read(String name) {
+        final plan = _plans[name]!;
+        return analyzer.tablesRead(plan.rows, sql: plan.sql);
+      }
+
+      expect(read('drift_alias'), {'a', 'b'});
+      expect(read('by_indexed_column'), {'a'});
+      expect(read('in_subquery'), {'a', 'b'});
+      expect(read('from_subquery'), {'a'});
+      expect(read('doctor_table_lookup'), isEmpty);
+      expect(read('constant_row'), isEmpty);
+    });
+
     test('knownTables limits scans to real tables', () {
       const known = PlanAnalyzer(knownTables: {'a'});
       expect(analyze('in_subquery', a: known), [scan('a', 'SCAN a')]);

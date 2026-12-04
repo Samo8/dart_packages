@@ -74,6 +74,23 @@ void main() {
     },
   );
 
+  test('recordAll keeps clean statements; without it they are dropped', () {
+    const clean = QueryReport(
+      sql: 'SELECT * FROM items WHERE id = ?',
+      plan: [],
+      issues: [],
+      tables: ['items'],
+      callSite: 'main (package:app/dao.dart 3:4)',
+    );
+    QueryReportCollector('${dir.path}/issues').add(clean);
+    expect(QueryReportCollector.readReports('${dir.path}/issues'), isEmpty);
+
+    QueryReportCollector('${dir.path}/all', recordAll: true).add(clean);
+    final back = QueryReportCollector.readReports('${dir.path}/all').single;
+    expect(back.tables, ['items']);
+    expect(back.callSiteFile, 'package:app/dao.dart');
+  });
+
   test('works as onIssue, with the schema saved for the report', () async {
     final collector = QueryReportCollector(dir.path);
     final db = TestDb(

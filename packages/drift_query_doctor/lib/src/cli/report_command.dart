@@ -81,7 +81,8 @@ class ReportCommand extends Command<int> {
     }
 
     final reports = [
-      for (final r in QueryReportCollector.readReports(dir)) ?r.where(keeps),
+      for (final r in QueryReportCollector.readReports(dir))
+        r.withIssues(r.issues.where(keeps).toList()),
     ];
 
     final baselinePath = args.option('baseline');

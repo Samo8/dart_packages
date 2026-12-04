@@ -64,6 +64,7 @@ void main() {
       expect(json['summary'], {
         'newStatements': 1,
         'knownStatements': 0,
+        'cleanStatements': 0,
         'newIssuesByKind': {'fullScan': 1, 'tempBTree': 0, 'automaticIndex': 0},
         'tablesWithNewIssues': ['items'],
         'suggestedIndexes': 1,
@@ -74,6 +75,7 @@ void main() {
         'summary',
         'newIssues',
         'knownIssues',
+        'cleanStatements',
         'suggestedIndexes',
         'schema',
       ]);

@@ -31,8 +31,15 @@ class QueryDoctorReport {
   /// The schema to draw; empty to leave the diagram out.
   final SchemaMap schema;
 
-  /// Every statement with issues, new and known.
+  /// Every recorded statement: with issues (new and known) and, when
+  /// recorded with `recordAll`, clean ones.
   final List<QueryReport> reports;
+
+  /// Statements without issues, as recorded with `recordAll`.
+  List<QueryReport> get cleanReports => [
+    for (final r in reports)
+      if (r.issues.isEmpty) r,
+  ];
 
   /// Convention joins to draw in the diagram; see [SchemaMap.toMermaid].
   final Map<String, String> links;
@@ -102,6 +109,7 @@ class QueryDoctorReport {
     return {
       'newStatements': news.length,
       'knownStatements': knownReports.length,
+      'cleanStatements': cleanReports.length,
       'newIssuesByKind': {
         for (final kind in IssueKind.values)
           kind.name: newIssues.where((i) => i.kind == kind).length,
@@ -119,6 +127,10 @@ class QueryDoctorReport {
     'summary': summary,
     'newIssues': [for (final r in newReports) r.toJson()],
     'knownIssues': [for (final r in knownReports) r.toJson()],
+    'cleanStatements': [
+      for (final r in cleanReports)
+        {'sql': r.sql, 'callSite': r.callSite, 'tables': r.tables},
+    ],
     'suggestedIndexes': [for (final s in suggestedIndexes) s.toJson()],
     'schema': schema.toJson(),
   };

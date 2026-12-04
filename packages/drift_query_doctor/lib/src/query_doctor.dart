@@ -16,6 +16,7 @@ class QueryDoctorOptions {
     this.checkWrites = true,
     this.callSitePackage,
     this.onIssue,
+    this.onQuery,
   });
 
   /// Which kinds of issue are reported.
@@ -36,6 +37,12 @@ class QueryDoctorOptions {
   /// Called once per distinct SQL statement that has issues. Defaults to
   /// printing [QueryReport.toString].
   final void Function(QueryReport report)? onIssue;
+
+  /// Called once per distinct SQL statement, clean or not, after [onIssue].
+  /// A clean statement has empty [QueryReport.issues]. Use it to record
+  /// which code reads which tables, e.g. with a `QueryReportCollector`
+  /// made with `recordAll: true`.
+  final void Function(QueryReport report)? onQuery;
 }
 
 /// The issues found in one SQL statement, with its plan and call site.
@@ -46,6 +53,7 @@ class QueryReport {
     required this.plan,
     required this.issues,
     this.callSite,
+    this.tables = const [],
   });
 
   /// Reads a report back from [toJson], e.g. from a collector's file.
@@ -64,6 +72,7 @@ class QueryReport {
       for (final r in (json['plan']! as List).cast<Map<String, Object?>>())
         PlanRow.fromMap(r),
     ],
+    tables: [...?(json['tables'] as List?)?.cast<String>()],
   );
 
   /// The statement as drift sent it, with `?` placeholders.
@@ -72,8 +81,13 @@ class QueryReport {
   /// Its `EXPLAIN QUERY PLAN` rows.
   final List<PlanRow> plan;
 
-  /// What is wrong with the plan; never empty in a report.
+  /// What is wrong with the plan. Empty for a clean statement, which only
+  /// [QueryDoctorOptions.onQuery] sees.
   final List<QueryIssue> issues;
+
+  /// The user tables the statement reads, sorted. Empty in reports written
+  /// before this field existed.
+  final List<String> tables;
 
   /// The first stack frame outside drift and this package, if found.
   final String? callSite;
@@ -82,6 +96,7 @@ class QueryReport {
   Map<String, Object?> toJson() => {
     'sql': sql,
     'callSite': callSite,
+    'tables': tables,
     'issues': [
       for (final i in issues)
         {'kind': i.kind.name, 'table': i.table, 'detail': i.detail},
@@ -96,9 +111,24 @@ class QueryReport {
   QueryReport? where(bool Function(QueryIssue issue) test) {
     final kept = issues.where(test).toList();
     if (kept.isEmpty) return null;
-    if (kept.length == issues.length) return this;
-    return QueryReport(sql: sql, plan: plan, issues: kept, callSite: callSite);
+    return kept.length == issues.length ? this : withIssues(kept);
   }
+
+  /// A copy with [issues] replaced; an empty list makes it a clean statement.
+  QueryReport withIssues(List<QueryIssue> issues) => QueryReport(
+    sql: sql,
+    plan: plan,
+    issues: issues,
+    callSite: callSite,
+    tables: tables,
+  );
+
+  /// The Dart file in [callSite], e.g. `package:app/dao.dart` or
+  /// `test/dao_test.dart`, or null.
+  String? get callSiteFile =>
+      callSite == null ? null : _file.firstMatch(callSite!)?.group(1);
+
+  static final _file = RegExp(r'\(([^ ()]+\.dart)');
 
   /// The plan as an indented tree, one row per line.
   String get planText {
@@ -237,21 +267,26 @@ class QueryDoctor extends QueryInterceptor {
       return;
     }
 
+    final onQuery = options.onQuery;
     var issues = _analyzer(null).analyze(plan, sql: sql);
-    if (issues.isEmpty) return;
+    if (issues.isEmpty && onQuery == null) return;
     // Only now pay for the schema lookup, to drop CTEs, views and aliases
     // the SQL parsing missed.
-    issues = _analyzer(await _tables(executor)).analyze(plan, sql: sql);
-    if (issues.isEmpty) return;
+    final analyzer = _analyzer(await _tables(executor));
+    issues = analyzer.analyze(plan, sql: sql);
 
     final report = QueryReport(
       sql: sql,
       plan: plan,
       issues: issues,
       callSite: callSite,
+      tables: analyzer.tablesRead(plan, sql: sql).toList()..sort(),
     );
-    _reports.add(report);
-    (options.onIssue ?? print)(report);
+    if (issues.isNotEmpty) {
+      _reports.add(report);
+      (options.onIssue ?? print)(report);
+    }
+    onQuery?.call(report);
   }
 
   PlanAnalyzer _analyzer(Set<String>? knownTables) => _FilteredAnalyzer(

@@ -156,6 +156,31 @@ class PlanAnalyzer {
     return lower.startsWith('sqlite_') || lower.startsWith('pragma_');
   }
 
+  /// The user tables [rows] read, by real name: aliases resolved through
+  /// [sql], sqlite's own tables, CTEs and subqueries left out, and limited
+  /// to [knownTables] when set. [allowTables] does not apply: an allowed
+  /// table is still read.
+  Set<String> tablesRead(List<PlanRow> rows, {String? sql}) {
+    final aliases = sql == null ? const <String, String>{} : _aliases(sql);
+    final virtual = <String>{};
+    final tables = <String>{};
+    for (final row in rows) {
+      if (_declared.firstMatch(row.detail) case final d?) {
+        virtual.add(_unquote(d.group(1)!));
+        continue;
+      }
+      final m = _tableRow.firstMatch(row.detail);
+      if (m == null) continue;
+      final name = _unquote(m.group(1)!);
+      if (name.startsWith('(') || virtual.contains(name)) continue;
+      final table = aliases[name] ?? name;
+      if (_isInternal(table)) continue;
+      if (knownTables case final known? when !known.contains(table)) continue;
+      tables.add(table);
+    }
+    return tables;
+  }
+
   QueryIssue? _tableIssue(
     IssueKind kind,
     String rawName,

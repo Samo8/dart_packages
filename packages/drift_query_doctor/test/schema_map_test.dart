@@ -132,6 +132,7 @@ void main() {
         'summary',
         'newIssues',
         'knownIssues',
+        'cleanStatements',
         'suggestedIndexes',
         'schema',
       ]);

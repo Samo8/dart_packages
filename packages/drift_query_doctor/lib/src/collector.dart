@@ -32,18 +32,28 @@ final String _isolateId =
 /// Reports are appended, so delete [directory] before a run to start fresh.
 class QueryReportCollector {
   /// Writes into [directory], creating it if needed.
-  QueryReportCollector(String directory) : directory = Directory(directory) {
+  ///
+  /// With [recordAll], [add] also keeps clean statements, so the report can
+  /// show which code reads which tables. Pass [add] as
+  /// [QueryDoctorOptions.onQuery] for that.
+  QueryReportCollector(String directory, {this.recordAll = false})
+    : directory = Directory(directory) {
     this.directory.createSync(recursive: true);
   }
 
   /// Where this collector and the report command meet.
   final Directory directory;
 
+  /// Whether [add] keeps statements without issues.
+  final bool recordAll;
+
   File get _reports => File('${directory.path}/reports-$_isolateId.jsonl');
 
   /// Appends [report] as one line. Usable directly as
-  /// [QueryDoctorOptions.onIssue].
+  /// [QueryDoctorOptions.onIssue], or as [QueryDoctorOptions.onQuery] with
+  /// [recordAll].
   void add(QueryReport report) {
+    if (report.issues.isEmpty && !recordAll) return;
     _reports.writeAsStringSync(
       '${jsonEncode(report.toJson())}\n',
       mode: FileMode.append,
