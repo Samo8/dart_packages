@@ -25,7 +25,7 @@ Pure Dart: works with drift 2.34 and later, in Flutter apps, CLI tools and tests
 
 ```yaml
 dev_dependencies:
-  drift_query_doctor: ^0.2.0
+  drift_query_doctor: ^0.0.1
 ```
 
 Fail a test on a full scan:
@@ -74,7 +74,7 @@ dart run drift_query_doctor:report build/query_doctor --out QUERY_DOCTOR.md
 
 ```yaml
 dependencies:
-  drift_query_doctor: ^0.2.0
+  drift_query_doctor: ^0.0.1
 ```
 
 ```dart
