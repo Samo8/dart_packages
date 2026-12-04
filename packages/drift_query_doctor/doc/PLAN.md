@@ -74,7 +74,8 @@ Every output is plain text first, so agents can read it without a UI.
 7. ~~CLI for people, CI and agents~~: `report` (gate, baseline), `schema` and `explain` on a `.sqlite` file, JSON with `version`.
 8. ~~HTML diagram~~: a deterministic layout in Dart (`lib/src/html/schema_layout.dart`, tested for overlap, distance and aspect ratio), an inline-JS page (`html_diagram.dart`, `html_assets.dart`) with a report overlay and a Code → tables view. `recordAll` / `onQuery` record clean statements.
 9. ~~Second trial feedback~~: app-first counting, recorded `INSERT`s, better candidates, `skipFrames`, `explain --with-index`, and a key for the page.
-10. Next: first pub.dev release (0.0.1), then the DevTools tab.
+10. ~~Encrypted files~~ in `schema` and `explain` (sqlite3mc, SQLCipher 4 via `--cipher sqlcipher --legacy 4`), tested by `tool/check_encryption.sh`.
+11. Next: first pub.dev release (0.0.1), then the DevTools tab.
 
 ## Sources
 - SQLite, [EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html): output format, SCAN vs. SEARCH, temp B-trees.

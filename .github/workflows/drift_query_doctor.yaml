@@ -24,3 +24,12 @@ jobs:
         run: dart analyze --fatal-infos
       - working-directory: packages/drift_query_doctor
         run: dart test
+
+  encryption:
+    # The encrypted-database tests, against a SQLite3MultipleCiphers build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - working-directory: packages/drift_query_doctor
+        run: tool/check_encryption.sh

@@ -32,6 +32,7 @@ An agent reading your Dart code can't see what SQL drift generates or what sqlit
 | Draw the schema | Only a `.sqlite` file | `drift_query_doctor schema` |
 | Explore schema and issues in a browser | Recorded files or a `.sqlite` file | `report -f html`, `schema -f html` |
 | Check one statement, try an index | Only a `.sqlite` file | `drift_query_doctor explain` |
+| The same for an encrypted file | The file, its key and a sqlite3mc build | `--key-env VAR` |
 
 Checking queries needs your code to run, because drift builds its SQL at runtime. Everything after that works on files, without building the app.
 
@@ -150,6 +151,54 @@ dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe
 
 The Mermaid diagram is drawn by GitHub and by the VS Code Markdown preview. It marks `PK` and `FK` columns and leaves index names out, so the boxes stay narrow. The JSON and the HTML page list the indexes. Tables that join by convention, without a foreign key, can be connected with `--link steps.recipe_id=recipes.id`. They are drawn as dashed lines.
 
+## Encrypted databases
+
+**Tests and debug builds need nothing.** `withQueryDoctor()` and `QueryReportCollector` use the app's own connection, after the app has set its key, so they work the same with SQLite3MultipleCiphers or SQLCipher.
+
+**The `schema` and `explain` commands** open the file themselves, so they need a sqlite with encryption. They use the sqlite of the package you run them from. If your app already uses `package:sqlite3` with SQLite3MultipleCiphers, as drift's encryption guide sets up, run the commands from the app and there is nothing to add. Otherwise add this to the app's `pubspec.yaml` (in a pub workspace, the root one):
+
+```yaml
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
+```
+
+Without it, a key makes the command exit with code 65 and say so. It never falls back to opening the file without the key.
+
+**Pass the key through an environment variable**, so it stays out of your shell history:
+
+```sh
+read -rs QD_KEY && export QD_KEY   # type or paste the key; it is not echoed
+dart run drift_query_doctor schema app.sqlite --key-env QD_KEY -o schema.html
+dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ?' \
+  --key-env QD_KEY --with-index 'CREATE INDEX steps_recipe_id ON steps (recipe_id)'
+```
+
+`--key <passphrase>` and `--hex-key <hex>` work too, but they end up in your shell history. The key is never printed: not in output, not in JSON, not in error messages.
+
+**Ciphers.** The default is SQLite3MultipleCiphers' own (ChaCha20), which drift's guide uses. For other files, name the cipher; it is sent as `PRAGMA cipher` (and `PRAGMA legacy`) before `PRAGMA key`:
+
+| The app uses | Options |
+|---|---|
+| `sqlite3` with `source: sqlite3mc` | none |
+| `sqlcipher_flutter_libs`, or `source: sqlcipher` (SQLCipher 4) | `--cipher sqlcipher --legacy 4` |
+| SQLCipher 3 | `--cipher sqlcipher --legacy 3` |
+| another sqlite3mc cipher | `--cipher aes256cbc`, `chacha20`, `aes128cbc`, `rc4`, `ascon128` or `aegis` |
+
+A wrong key, a wrong cipher or a missing key exits with code 65 and `Could not open <file>: wrong key, wrong cipher, or not a database`.
+
+**A copy from a device.** Copy the file with the app closed, or copy its `-wal` file next to it too, so recent writes are included:
+
+```sh
+adb exec-out run-as com.example.app cat databases/app.sqlite > app.sqlite
+adb exec-out run-as com.example.app cat databases/app.sqlite-wal > app.sqlite-wal
+```
+
+The key is wherever the app keeps it, for example in `flutter_secure_storage` or your debug configuration. Put it in the environment variable as above, and keep both the copy and the key out of the repository.
+
+`explain --with-index` doesn't copy the file. It rebuilds the schema and planner statistics (`sqlite_stat1`) in a plain in-memory database and runs the statements there. Plans depend only on those, so no rows are copied and nothing decrypted is written. (SQLite3MultipleCiphers doesn't allow the backup API or `VACUUM INTO` from an encrypted file into memory.)
+
 ## In CI
 
 The `report` command gates a pipeline. With `--fail` it exits with code 1 when there are issues. Only statements from app code count: a statement run only from test code (`test/`, `integration_test/`, `*_test.dart`) is listed apart and never fails the run. Add `--include-tests` to count those too. A baseline file lets an existing app turn the gate on today and fail only on new issues:
@@ -264,6 +313,9 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | `--checks KIND` | report, explain | Only these kinds: `fullScan`, `tempBTree`, `automaticIndex` |
 | `--allow-tables NAME` | report, explain | Tables that may be scanned; never given a suggested index |
 | `--link A=B` | report, schema | Draw a join without a foreign key, e.g. `steps.recipe_id=recipes.id` |
+| `--key-env VAR` | schema, explain | Passphrase of an encrypted file, read from an environment variable (preferred) |
+| `--key`, `--hex-key` | schema, explain | Passphrase, or raw key as hex |
+| `--cipher NAME`, `--legacy N` | schema, explain | Cipher of an encrypted file, e.g. `--cipher sqlcipher --legacy 4`; see [Encrypted databases](#encrypted-databases) |
 
 `explain` binds every `?` to `NULL`. Pass `-` as the SQL to read it from stdin. Run `dart run drift_query_doctor help <command>` for details.
 
@@ -272,7 +324,7 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | 0 | Done; nothing to fail on |
 | 1 | `--fail` and there are (new) issues |
 | 64 | Bad arguments |
-| 65 | Bad input: invalid JSON, baseline, SQL or `--link` |
+| 65 | Bad input: invalid JSON, baseline, SQL or `--link`; a wrong key or cipher; a key but no encryption in sqlite |
 | 66 | Input file or directory not found |
 
 ## Dart API
@@ -325,5 +377,6 @@ Suggestions an existing index already covers are left out.
 ```sh
 dart test                        # latest allowed versions
 ./tool/check_downgrade.sh        # lowest allowed versions
+./tool/check_encryption.sh       # encrypted files, on a sqlite3mc build
 dart run tool/record_plans.dart  # re-record plans for PlanAnalyzer tests
 ```

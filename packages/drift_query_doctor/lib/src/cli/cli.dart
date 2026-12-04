@@ -39,14 +39,17 @@ class CliError implements Exception {
 /// Runs the `drift_query_doctor` command line and returns its exit code.
 ///
 /// [out] gets the requested output (a report, a diagram); [err] gets
-/// diagnostics, so `--format json` output can be piped as is.
+/// diagnostics, so `--format json` output can be piped as is. [environment]
+/// (default: the process environment) is where `--key-env` looks.
 Future<int> runCli(
   List<String> args, {
   StringSink? out,
   StringSink? err,
+  Map<String, String>? environment,
 }) async {
   final o = out ?? stdout;
   final e = err ?? stderr;
+  final env = environment ?? Platform.environment;
   final runner =
       CommandRunner<int>(
           'drift_query_doctor',
@@ -56,8 +59,8 @@ Future<int> runCli(
               '65 bad input data, 66 input not found.',
         )
         ..addCommand(ReportCommand(o, e))
-        ..addCommand(SchemaCommand(o, e))
-        ..addCommand(ExplainCommand(o, e));
+        ..addCommand(SchemaCommand(o, e, env))
+        ..addCommand(ExplainCommand(o, e, env));
   try {
     return await runner.run(args) ?? ExitCode.ok;
   } on UsageException catch (error) {

@@ -28,4 +28,10 @@ First release.
 - A sort that names no table counts against the statement's table only when the statement reads exactly one (`QueryReport.tableOf`). The JSON, Markdown and HTML counts now agree.
 - `SchemaColumn.boolean` detects drift's `CHECK ("col" IN (0, 1))` and `BOOLEAN` types, so candidates on such columns are marked low value although drift binds them as `?`.
 - HTML: edges get separate lanes around the cards, with a dot at the child column and one shared arrowhead per parent column. The "No joins" label is gone, and there is more room between cards.
+- Encrypted files in `schema` and `explain`: `--key-env`, `--key`, `--hex-key`, `--cipher` and `--legacy`, sent as pragmas before anything else.
+  - Needs a sqlite3mc build. Without one, a key exits with code 65 and never falls back to an unkeyed open.
+  - A wrong key, a wrong cipher or no database exits with code 65 and a one-line message. The key is never printed.
+  - SQLCipher 4 files open with `--cipher sqlcipher --legacy 4`.
+  - `explain --with-index` now copies only the schema and `sqlite_stat1` into memory, never rows.
+  - `tool/check_encryption.sh` and a CI job run the tests on a sqlite3mc build.
 - Works with drift 2.34 and later and sqlite3 3.3 and later.

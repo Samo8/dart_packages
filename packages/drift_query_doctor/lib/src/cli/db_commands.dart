@@ -12,18 +12,7 @@ import '../plan_analyzer.dart';
 import '../query_doctor.dart';
 import '../schema_map.dart';
 import 'cli.dart';
-
-/// Opens [path] read-only, or fails with [ExitCode.noInput].
-Database _open(String path) {
-  if (!File(path).existsSync()) {
-    throw CliError(ExitCode.noInput, 'No such database file: $path');
-  }
-  try {
-    return sqlite3.open(path, mode: OpenMode.readOnly);
-  } on SqliteException catch (e) {
-    throw CliError(ExitCode.data, 'Cannot open $path: ${e.message}');
-  }
-}
+import 'encryption.dart';
 
 Future<SchemaMap> _readSchema(Database db) =>
     SchemaMap.readWith((sql, args) async => [...db.select(sql, args)]);
@@ -32,7 +21,7 @@ const _json = JsonEncoder.withIndent('  ');
 
 /// `schema <db-file>`: draws a `.sqlite` file, no app build needed.
 class SchemaCommand extends Command<int> {
-  SchemaCommand(this._out, this._err) {
+  SchemaCommand(this._out, this._err, this._env) {
     argParser
       ..addOption(
         'format',
@@ -59,11 +48,13 @@ class SchemaCommand extends Command<int> {
         valueHelp: 'file',
       );
     addLinkOption();
+    addKeyOptions();
   }
 
   final StringSink _out;
   // ignore: unused_field
   final StringSink _err;
+  final Map<String, String> _env;
 
   @override
   String get name => 'schema';
@@ -80,7 +71,7 @@ class SchemaCommand extends Command<int> {
   Future<int> run() async {
     final path = positional(0, 'db-file');
     expectPositionals(1);
-    final db = _open(path);
+    final db = openDatabase(path, unlock(_env));
     try {
       final schema = await _readSchema(db);
       final String text;
@@ -124,7 +115,7 @@ class SchemaCommand extends Command<int> {
 /// `explain <db-file> <sql>`: checks one statement against a database file,
 /// e.g. to try an index before changing the app.
 class ExplainCommand extends Command<int> {
-  ExplainCommand(this._out, this._err) {
+  ExplainCommand(this._out, this._err, this._env) {
     argParser
       ..addOption(
         'format',
@@ -137,7 +128,9 @@ class ExplainCommand extends Command<int> {
         help:
             'A CREATE INDEX (or any statement) to apply to an in-memory copy '
             'of the file first; repeatable. Shows the plan before and after. '
-            'The file itself is never changed.',
+            'The file itself is never changed: the statements run on an '
+            'in-memory copy of its schema and statistics (no rows), read '
+            'after an encrypted file is unlocked.',
         valueHelp: 'sql',
         splitCommas: false,
       )
@@ -149,10 +142,12 @@ class ExplainCommand extends Command<int> {
             'if it still has issues after).',
       );
     addFilterOptions();
+    addKeyOptions();
   }
 
   final StringSink _out;
   final StringSink _err;
+  final Map<String, String> _env;
 
   @override
   String get name => 'explain';
@@ -176,7 +171,8 @@ class ExplainCommand extends Command<int> {
     final withIndex = argResults!.multiOption('with-index');
     final json = argResults!.option('format') == 'json';
 
-    final db = _open(path);
+    final key = unlock(_env);
+    final db = openDatabase(path, key);
     Database? copy;
     try {
       final before = await _explain(db, sql);
@@ -203,7 +199,9 @@ class ExplainCommand extends Command<int> {
         return _failIf(before.report.issues.isNotEmpty);
       }
 
-      copy = sqlite3.copyIntoMemory(db);
+      // The schema and statistics, read through the unlocked connection:
+      // the file is never written, and no rows are copied.
+      copy = planCopy(db);
       for (final statement in withIndex) {
         try {
           copy.execute(statement);
