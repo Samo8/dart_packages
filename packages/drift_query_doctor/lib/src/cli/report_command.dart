@@ -8,7 +8,9 @@ import 'package:args/command_runner.dart';
 
 import '../baseline.dart';
 import '../collector.dart';
+import '../query_doctor.dart';
 import '../query_doctor_report.dart';
+import '../schema_map.dart';
 import 'cli.dart';
 
 /// `report <dir>`: merges what [QueryReportCollector] wrote during a test
@@ -95,10 +97,17 @@ class ReportCommand extends Command<int> {
       );
     }
 
-    final reports = [
-      for (final r in QueryReportCollector.readReports(dir))
-        r.withIssues(r.issues.where(keeps).toList()),
-    ];
+    final List<QueryReport> reports;
+    final SchemaMap schema;
+    try {
+      reports = [
+        for (final r in QueryReportCollector.readReports(dir)) filtered(r),
+      ];
+      schema = QueryReportCollector.readSchema(dir);
+    } on FormatException catch (e) {
+      throw CliError(ExitCode.data, e.message);
+    }
+    final links = linksFor(schema);
 
     final baselinePath = args.option('baseline');
     Baseline? baseline;
@@ -107,11 +116,10 @@ class ReportCommand extends Command<int> {
         throw UsageException('--update-baseline needs --baseline.', usage);
       }
       baseline = Baseline.fromReports(reports);
-      File(baselinePath)
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          '${const JsonEncoder.withIndent('  ').convert(baseline.toJson())}\n',
-        );
+      writeFile(
+        baselinePath,
+        '${const JsonEncoder.withIndent('  ').convert(baseline.toJson())}\n',
+      );
       _err.writeln(
         'Wrote ${baseline.entries.length} accepted issues to $baselinePath',
       );
@@ -120,7 +128,7 @@ class ReportCommand extends Command<int> {
     }
 
     final report = QueryDoctorReport(
-      schema: QueryReportCollector.readSchema(dir),
+      schema: schema,
       reports: reports,
       links: links,
       baseline: baseline,
@@ -136,20 +144,12 @@ class ReportCommand extends Command<int> {
           final p? when p.endsWith('.html') || p.endsWith('.htm') => 'html',
           _ => 'markdown',
         };
-    final String text;
-    try {
-      text = switch (format) {
-        'json' =>
-          '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n',
-        'html' => report.toHtml(),
-        _ => report.toMarkdown(),
-      };
-    } on ArgumentError catch (e) {
-      throw CliError(
-        ExitCode.data,
-        'Bad --link: ${e.invalidValue} (${e.message})',
-      );
-    }
+    final text = switch (format) {
+      'json' =>
+        '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n',
+      'html' => report.toHtml(),
+      _ => report.toMarkdown(),
+    };
     emit(text, _out, outPath: outPath);
 
     final news = report.newReports.length;
@@ -160,7 +160,7 @@ class ReportCommand extends Command<int> {
         'drift_query_doctor: $news new statement${news == 1 ? '' : 's'} with '
             'issues',
         if (baseline != null) ', $known known',
-        if (tests > 0) ', $tests from test code only (not counted)',
+        if (tests > 0) ', $tests more from test code only (not counted)',
         if (outPath != null) '. Wrote $outPath',
         '.',
       ].join(),

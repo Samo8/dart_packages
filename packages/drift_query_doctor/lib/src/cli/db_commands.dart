@@ -74,8 +74,9 @@ class SchemaCommand extends Command<int> {
     final db = openDatabase(path, unlock(_env));
     try {
       final schema = await _readSchema(db);
+      final links = linksFor(schema);
       final String text;
-      try {
+      {
         final outPath = argResults!.option('out');
         final format =
             argResults!.option('format') ??
@@ -98,11 +99,6 @@ class SchemaCommand extends Command<int> {
                 '```mermaid\n${schema.toMermaid(links: links)}```\n',
           _ => schema.toMermaid(links: links),
         };
-      } on ArgumentError catch (e) {
-        throw CliError(
-          ExitCode.data,
-          'Bad --link: ${e.invalidValue} (${e.message})',
-        );
       }
       emit(text, _out, outPath: argResults!.option('out'));
       return ExitCode.ok;
@@ -252,7 +248,8 @@ class ExplainCommand extends Command<int> {
   Future<_Explained> _explain(Database db, String sql) async {
     final List<PlanRow> plan;
     try {
-      final stmt = db.prepare('EXPLAIN QUERY PLAN $sql');
+      // checkNoTail: a second statement would be ignored without a word.
+      final stmt = db.prepare('EXPLAIN QUERY PLAN $sql', checkNoTail: true);
       try {
         plan = [
           for (final row in stmt.select(
@@ -265,13 +262,21 @@ class ExplainCommand extends Command<int> {
       }
     } on SqliteException catch (e) {
       throw CliError(ExitCode.data, 'sqlite: ${e.message}');
+    } on ArgumentError {
+      throw CliError(ExitCode.data, 'explain takes one statement: $sql');
     }
 
     final tables = {for (final t in (await _readSchema(db)).tables) t.name};
-    final issues = PlanAnalyzer(
-      knownTables: tables,
-    ).analyze(plan, sql: sql).where(keeps).toList();
-    final report = QueryReport(sql: sql, plan: plan, issues: issues);
+    final analyzer = PlanAnalyzer(knownTables: tables);
+    final report = filtered(
+      QueryReport(
+        sql: sql,
+        plan: plan,
+        issues: analyzer.analyze(plan, sql: sql),
+        tables: analyzer.tablesRead(plan, sql: sql).toList()..sort(),
+      ),
+    );
+    final issues = report.issues;
     return (
       report: report,
       suggestions: issues.isEmpty

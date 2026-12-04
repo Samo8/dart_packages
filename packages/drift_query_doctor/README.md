@@ -64,7 +64,7 @@ MyDatabase(
 );
 ```
 
-Every distinct `SELECT`, `UPDATE` and `DELETE` is checked once, including those in transactions and stream queries. Issues are printed:
+Every distinct `SELECT`, `UPDATE` and `DELETE` is checked once, including those in transactions, batches and stream queries. A statement that only test code ran so far is checked again the first time app code runs it, so the app's line gets the credit. An error thrown by `onIssue` or `onQuery` goes to the zone's error handler and never stops the query. Issues are printed:
 
 ```text
 [drift_query_doctor] fullScan on items, tempBTree
@@ -256,6 +256,7 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" \
     "newStatements": 1,
     "knownStatements": 0,
     "cleanStatements": 4,
+    "insertStatements": 1,
     "testStatements": 0,
     "newIssuesByKind": {"fullScan": 1, "tempBTree": 1, "automaticIndex": 0},
     "tablesWithNewIssues": ["steps"],
@@ -279,6 +280,10 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" \
   "cleanStatements": [
     {"sql": "SELECT * FROM \"recipes\" WHERE \"id\" = ?;", "callSite": "...", "tables": ["recipes"]}
   ],
+  "insertStatements": [
+    {"sql": "INSERT INTO \"preferences\" ...", "callSite": "...", "tables": ["preferences"]}
+  ],
+  "testStatements": [],
   "suggestedIndexes": [
     {
       "table": "steps",
@@ -324,8 +329,9 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | 0 | Done; nothing to fail on |
 | 1 | `--fail` and there are (new) issues |
 | 64 | Bad arguments |
-| 65 | Bad input: invalid JSON, baseline, SQL or `--link`; a wrong key or cipher; a key but no encryption in sqlite |
+| 65 | Bad input: an unreadable report or schema file, baseline, SQL, more than one statement for `explain`, or a bad `--link` (in every format); a wrong key or cipher; a key but no encryption in sqlite |
 | 66 | Input file or directory not found |
+| 73 | `--out` or `--baseline` cannot be written |
 
 ## Dart API
 

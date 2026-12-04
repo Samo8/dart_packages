@@ -14,7 +14,7 @@ final String _isolateId =
 
 /// Writes [QueryReport]s as JSON lines into [directory], so reports from
 /// every test file of a run can be merged afterwards with
-/// `dart run drift_query_doctor:report <directory>`.
+/// `dart run drift_query_doctor report <directory>`.
 ///
 /// Each isolate writes its own file: test files run in separate isolates,
 /// and appends from several of them to one file can interleave and corrupt
@@ -75,13 +75,18 @@ class QueryReportCollector {
   /// output. The first report of a statement wins, except that one from app
   /// code replaces one from test code, so a statement is only counted as
   /// test-only when no app code ran it.
+  ///
+  /// Throws a [FormatException] naming the file and line it cannot read.
   static List<QueryReport> readReports(String directory) {
     final bySql = <String, QueryReport>{};
     for (final file in _files(directory, 'reports-', '.jsonl')) {
-      for (final line in file.readAsLinesSync()) {
+      final lines = file.readAsLinesSync();
+      for (var n = 0; n < lines.length; n++) {
+        final line = lines[n];
         if (line.trim().isEmpty) continue;
-        final report = QueryReport.fromJson(
-          jsonDecode(line) as Map<String, Object?>,
+        final report = _parse(
+          '${file.path}:${n + 1}',
+          () => QueryReport.fromJson(jsonDecode(line) as Map<String, Object?>),
         );
         final seen = bySql[report.sql];
         if (seen == null || (seen.isTestCallSite && !report.isTestCallSite)) {
@@ -93,12 +98,15 @@ class QueryReportCollector {
   }
 
   /// The schemas in [directory] merged by table name, or an empty map if
-  /// none was saved.
+  /// none was saved. Throws a [FormatException] for a file it cannot read.
   static SchemaMap readSchema(String directory) {
     final tables = <String, SchemaTable>{};
     for (final file in _files(directory, 'schema-', '.json')) {
-      final schema = SchemaMap.fromJson(
-        jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
+      final schema = _parse(
+        file.path,
+        () => SchemaMap.fromJson(
+          jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
+        ),
       );
       for (final t in schema.tables) {
         tables.putIfAbsent(t.name, () => t);
@@ -107,6 +115,16 @@ class QueryReportCollector {
     return SchemaMap([
       for (final n in tables.keys.toList()..sort()) tables[n]!,
     ]);
+  }
+
+  /// Runs [parse], turning any error into a [FormatException] naming
+  /// [where], e.g. a truncated line or a file from another tool.
+  static T _parse<T>(String where, T Function() parse) {
+    try {
+      return parse();
+    } on Object catch (e) {
+      throw FormatException('Bad file $where: $e');
+    }
   }
 
   static List<File> _files(String directory, String prefix, String suffix) {

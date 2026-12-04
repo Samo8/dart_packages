@@ -45,11 +45,177 @@ class IndexSuggestion {
     lowValue: lowValue ?? reason,
   );
 
-  /// The index name, `<table>_<columns>`.
-  String get name => '${table}_${columns.join('_')}';
+  /// The index name, `<table>_<columns>`, with characters other than
+  /// letters, digits and `_` replaced by `_`.
+  String get name =>
+      '${table}_${columns.join('_')}'.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
 
-  /// The `CREATE INDEX` statement.
-  String get sql => 'CREATE INDEX $name ON $table (${columns.join(', ')});';
+  /// The `CREATE INDEX` statement. Names that need it are quoted.
+  String get sql =>
+      'CREATE INDEX ${_quote(name)} ON ${_quote(table)} '
+      '(${columns.map(_quote).join(', ')});';
+
+  /// [identifier] as is when sqlite reads it as a plain name, else in
+  /// double quotes: names with other characters, and keywords such as
+  /// `order` or `group`.
+  static String _quote(String identifier) =>
+      _plain.hasMatch(identifier) &&
+          !_keywords.contains(identifier.toUpperCase())
+      ? identifier
+      : '"${identifier.replaceAll('"', '""')}"';
+
+  static final _plain = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+  /// sqlite's keywords: https://sqlite.org/lang_keywords.html
+  static const _keywords = {
+    'ABORT',
+    'ACTION',
+    'ADD',
+    'AFTER',
+    'ALL',
+    'ALTER',
+    'ALWAYS',
+    'ANALYZE',
+    'AND',
+    'AS',
+    'ASC',
+    'ATTACH',
+    'AUTOINCREMENT',
+    'BEFORE',
+    'BEGIN',
+    'BETWEEN',
+    'BY',
+    'CASCADE',
+    'CASE',
+    'CAST',
+    'CHECK',
+    'COLLATE',
+    'COLUMN',
+    'COMMIT',
+    'CONFLICT',
+    'CONSTRAINT',
+    'CREATE',
+    'CROSS',
+    'CURRENT',
+    'CURRENT_DATE',
+    'CURRENT_TIME',
+    'CURRENT_TIMESTAMP',
+    'DATABASE',
+    'DEFAULT',
+    'DEFERRABLE',
+    'DEFERRED',
+    'DELETE',
+    'DESC',
+    'DETACH',
+    'DISTINCT',
+    'DO',
+    'DROP',
+    'EACH',
+    'ELSE',
+    'END',
+    'ESCAPE',
+    'EXCEPT',
+    'EXCLUDE',
+    'EXCLUSIVE',
+    'EXISTS',
+    'EXPLAIN',
+    'FAIL',
+    'FILTER',
+    'FIRST',
+    'FOLLOWING',
+    'FOR',
+    'FOREIGN',
+    'FROM',
+    'FULL',
+    'GENERATED',
+    'GLOB',
+    'GROUP',
+    'GROUPS',
+    'HAVING',
+    'IF',
+    'IGNORE',
+    'IMMEDIATE',
+    'IN',
+    'INDEX',
+    'INDEXED',
+    'INITIALLY',
+    'INNER',
+    'INSERT',
+    'INSTEAD',
+    'INTERSECT',
+    'INTO',
+    'IS',
+    'ISNULL',
+    'JOIN',
+    'KEY',
+    'LAST',
+    'LEFT',
+    'LIKE',
+    'LIMIT',
+    'MATCH',
+    'MATERIALIZED',
+    'NATURAL',
+    'NO',
+    'NOT',
+    'NOTHING',
+    'NOTNULL',
+    'NULL',
+    'NULLS',
+    'OF',
+    'OFFSET',
+    'ON',
+    'OR',
+    'ORDER',
+    'OTHERS',
+    'OUTER',
+    'OVER',
+    'PARTITION',
+    'PLAN',
+    'PRAGMA',
+    'PRECEDING',
+    'PRIMARY',
+    'QUERY',
+    'RAISE',
+    'RANGE',
+    'RECURSIVE',
+    'REFERENCES',
+    'REGEXP',
+    'REINDEX',
+    'RELEASE',
+    'RENAME',
+    'REPLACE',
+    'RESTRICT',
+    'RETURNING',
+    'RIGHT',
+    'ROLLBACK',
+    'ROW',
+    'ROWS',
+    'SAVEPOINT',
+    'SELECT',
+    'SET',
+    'TABLE',
+    'TEMP',
+    'TEMPORARY',
+    'THEN',
+    'TIES',
+    'TO',
+    'TRANSACTION',
+    'TRIGGER',
+    'UNBOUNDED',
+    'UNION',
+    'UNIQUE',
+    'UPDATE',
+    'USING',
+    'VACUUM',
+    'VALUES',
+    'VIEW',
+    'VIRTUAL',
+    'WHEN',
+    'WHERE',
+    'WINDOW',
+    'WITH',
+    'WITHOUT',
+  };
 
   /// The suggestion as JSON, including its [sql].
   Map<String, Object?> toJson() => {
@@ -145,6 +311,10 @@ class IndexSuggestion {
   static final _or = RegExp(r'\bOR\b', caseSensitive: false);
   static final _inList = RegExp(r'\bIN\s*\(', caseSensitive: false);
   static final _and = RegExp(r'\s+AND\s+', caseSensitive: false);
+  static final _between = RegExp(
+    r'\bBETWEEN\s+\S+\s+AND\s+\S+',
+    caseSensitive: false,
+  );
   static final _eqTerm = RegExp(
     '^(?:$_name\\.)?($_name)\\s*(?:==?|IN\\b|IS\\b(?!\\s+NOT\\b))',
     caseSensitive: false,
@@ -153,8 +323,9 @@ class IndexSuggestion {
     '^(?:$_name\\.)?($_name)\\s*(?:==?|IS)\\s*(?:0|1|TRUE|FALSE)\$',
     caseSensitive: false,
   );
+  // Not a number: `WHERE 1` names no column.
   static final _bareTerm = RegExp(
-    '^(?:NOT\\s+)?(?:$_name\\.)?($_name)\$',
+    '^(?:NOT\\s+)?(?:$_name\\.)?(?!\\d)($_name)\$',
     caseSensitive: false,
   );
   static final _orderTerm = RegExp(
@@ -185,7 +356,8 @@ class IndexSuggestion {
       if (_or.hasMatch(where) || where.replaceAll(_inList, '').contains('(')) {
         return null;
       }
-      for (final raw in where.split(_and)) {
+      // `x BETWEEN 0 AND 10` is one range term, not two.
+      for (final raw in where.replaceAll(_between, 'BETWEEN ?').split(_and)) {
         final term = raw.trim();
         if (_boolTerm.firstMatch(term) case final t?) {
           lowValue ??= 'boolean column ${_unquote(t.group(1)!)}';

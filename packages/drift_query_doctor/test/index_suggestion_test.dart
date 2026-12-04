@@ -123,7 +123,28 @@ void main() {
     expect(s.toJson()['sql'], 'CREATE INDEX t_a_b ON t (a, b);');
   });
 
+  test('names that need it are quoted', () {
+    const s = IndexSuggestion(
+      table: 'order',
+      columns: ['group', 'due date'],
+      candidate: true,
+    );
+    expect(s.name, 'order_group_due_date');
+    expect(
+      s.sql,
+      'CREATE INDEX order_group_due_date ON "order" ("group", "due date");',
+    );
+  });
+
   group('low-value candidates', () {
+    test('numbers and BETWEEN ranges are not boolean columns', () {
+      final s = IndexSuggestion.fromSql(
+        'SELECT * FROM "tasks" WHERE "owner" = ? AND "due" BETWEEN 0 AND 10',
+      )!;
+      expect(s.lowValue, isNull);
+      expect(s.columns.first, 'owner');
+    });
+
     test('a column compared to 0, 1, TRUE or FALSE', () {
       for (final v in ['0', '1', 'TRUE', 'false']) {
         final s = IndexSuggestion.fromSql(

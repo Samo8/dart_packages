@@ -139,6 +139,7 @@ void main() {
         'newIssues',
         'knownIssues',
         'cleanStatements',
+        'insertStatements',
         'testStatements',
         'suggestedIndexes',
         'schema',

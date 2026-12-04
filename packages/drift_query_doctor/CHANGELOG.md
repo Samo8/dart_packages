@@ -34,4 +34,15 @@ First release.
   - SQLCipher 4 files open with `--cipher sqlcipher --legacy 4`.
   - `explain --with-index` now copies only the schema and `sqlite_stat1` into memory, never rows.
   - `tool/check_encryption.sh` and a CI job run the tests on a sqlite3mc build.
+- Review fixes:
+  - Batches (`db.batch`) are checked, and their `INSERT`s recorded.
+  - A statement first run from test code is checked again when app code runs it, so `--fail` sees the app's query.
+  - An error thrown by `onIssue` or `onQuery` goes to the zone and never stops the query.
+  - `--allow-tables` also drops a sort on an allowed table.
+  - Suggested `CREATE INDEX` statements quote names that need it, such as keywords.
+  - `explain --with-index` works on schemas with FTS5 tables, and `explain` refuses more than one statement.
+  - An unreadable report or schema file, and a bad `--link` in any format, exit with code 65. Output that cannot be written exits with 73.
+  - The HTML page lists a statement once with a baseline, and issues the baseline accepts no longer colour tables. The test toggle keeps an open file panel.
+  - `BETWEEN 0 AND 10` no longer marks a column as boolean.
+  - `INSERT`s are reported as `insertStatements`, apart from `cleanStatements`.
 - Works with drift 2.34 and later and sqlite3 3.3 and later.

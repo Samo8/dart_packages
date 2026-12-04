@@ -46,9 +46,15 @@ class QueryDoctorOptions {
 
   /// Called once per distinct SQL statement that has issues. Defaults to
   /// printing [QueryReport.toString].
+  ///
+  /// A statement first run from test code is reported again the first time
+  /// app code runs it, so reports credit the app. An error thrown here does
+  /// not stop the query: it goes to the current zone's error handler.
   final void Function(QueryReport report)? onIssue;
 
-  /// Called once per distinct SQL statement, clean or not, after [onIssue].
+  /// Called once per distinct SQL statement, clean or not, after [onIssue],
+  /// and again like [onIssue] when app code first runs a statement only
+  /// test code ran before.
   /// A clean statement has empty [QueryReport.issues]. Use it to record
   /// which code reads which tables, e.g. with a `QueryReportCollector`
   /// made with `recordAll: true`.
@@ -147,8 +153,11 @@ class QueryReport {
   /// Whether the call site is test code: under `test/` or
   /// `integration_test/`, or a `*_test.dart` file. Reports count app call
   /// sites first, so a scan only a test helper makes does not flag a table.
-  bool get isTestCallSite {
-    final file = callSiteFile;
+  bool get isTestCallSite => isTestCall(callSite);
+
+  /// Whether [callSite] is in test code; see [isTestCallSite].
+  static bool isTestCall(String? callSite) {
+    final file = callSite == null ? null : _file.firstMatch(callSite)?.group(1);
     return file != null && isTestFile(file);
   }
 
@@ -208,7 +217,9 @@ class QueryDoctor extends QueryInterceptor {
   /// What to check and where issues go.
   final QueryDoctorOptions options;
 
-  final _seen = <String>{};
+  /// Statements already checked: true once app code ran them, false while
+  /// only test code did.
+  final _seen = <String, bool>{};
   final _reports = <QueryReport>[];
 
   /// Reports for every statement with issues seen so far, in order.
@@ -252,28 +263,54 @@ class QueryDoctor extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) {
-    final onQuery = options.onQuery;
-    if (onQuery != null &&
-        executor.dialect == SqlDialect.sqlite &&
-        !_ignored &&
-        _seen.add(statement)) {
-      // Nothing to explain: record which table code writes.
-      onQuery(
-        QueryReport(
-          sql: statement,
-          plan: const [],
-          issues: const [],
-          tables: [?insertTable(statement)],
-          callSite: _callSite(
-            Chain.forTrace(StackTrace.current),
-            options.callSitePackage,
-            options.skipFrames,
-          ),
-        ),
-      );
-    }
+    _recordInsert(executor, statement, StackTrace.current);
     return executor.runInsert(statement, args);
   }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    final trace = StackTrace.current;
+    final checks = <Future<void>>[];
+    final done = <int>{};
+    for (final a in statements.arguments) {
+      if (!done.add(a.statementIndex)) continue;
+      final sql = statements.statements[a.statementIndex];
+      if (_insertOrReplace.hasMatch(sql)) {
+        _recordInsert(executor, sql, trace);
+      } else if (options.checkWrites || !QueryReport._write.hasMatch(sql)) {
+        final check = _startCheck(executor, sql, a.arguments, trace);
+        if (check != null) checks.add(check);
+      }
+    }
+    return Future.wait(checks).then((_) => executor.runBatched(statements));
+  }
+
+  /// Records an `INSERT` for [QueryDoctorOptions.onQuery]: nothing to
+  /// explain, only which table code writes.
+  void _recordInsert(QueryExecutor executor, String sql, StackTrace trace) {
+    final onQuery = options.onQuery;
+    if (onQuery == null) return;
+    final callSite = _callSiteToCheck(executor, sql, trace);
+    if (callSite == null) return;
+    _notify(
+      onQuery,
+      QueryReport(
+        sql: sql,
+        plan: const [],
+        issues: const [],
+        tables: [?insertTable(sql)],
+        callSite: callSite.value,
+      ),
+    );
+  }
+
+  static final _insertOrReplace = RegExp(
+    r'^\s*(?:INSERT|REPLACE)\b',
+    caseSensitive: false,
+  );
 
   /// The table an `INSERT` writes, e.g. `items` for
   /// `INSERT OR REPLACE INTO "items" ...`.
@@ -325,21 +362,62 @@ class QueryDoctor extends QueryInterceptor {
     List<Object?> args,
     Future<T> Function() run,
   ) {
+    final check = _startCheck(executor, sql, args, StackTrace.current);
+    return check == null ? run() : check.then((_) => run());
+  }
+
+  /// Starts checking [sql] if it needs it, or returns null.
+  Future<void>? _startCheck(
+    QueryExecutor executor,
+    String sql,
+    List<Object?> args,
+    StackTrace trace,
+  ) {
+    final callSite = _callSiteToCheck(executor, sql, trace);
+    return callSite == null
+        ? null
+        : _check(executor, sql, args, callSite.value);
+  }
+
+  /// The call site of [sql] when it should be checked now, or null when not:
+  /// not sqlite, ignored, or seen before. A statement only test code ran is
+  /// checked again the first time app code runs it.
+  ///
+  /// [trace] is taken synchronously by the caller: under Chain.capture (as
+  /// in flutter_test) it becomes the whole async chain; elsewhere it is the
+  /// plain VM trace.
+  ({String? value})? _callSiteToCheck(
+    QueryExecutor executor,
+    String sql,
+    StackTrace trace,
+  ) {
     if (executor.dialect != SqlDialect.sqlite ||
         // Another doctor's EXPLAIN, when two are stacked.
         _explain.hasMatch(sql) ||
-        _ignored ||
-        !_seen.add(sql)) {
-      return run();
+        _ignored) {
+      return null;
     }
-    // Under Chain.capture (as in flutter_test) this is the whole async
-    // chain; elsewhere it is the plain VM trace.
+    final fromApp = _seen[sql];
+    if (fromApp == true) return null;
     final callSite = _callSite(
-      Chain.forTrace(StackTrace.current),
+      Chain.forTrace(trace),
       options.callSitePackage,
       options.skipFrames,
     );
-    return _check(executor, sql, args, callSite).then((_) => run());
+    final app = !QueryReport.isTestCall(callSite);
+    if (fromApp == false && !app) return null;
+    _seen[sql] = app;
+    return (value: callSite);
+  }
+
+  /// Calls [callback], sending an error it throws to the zone instead of
+  /// failing the app's query.
+  static void _notify(void Function(QueryReport) callback, QueryReport report) {
+    try {
+      callback(report);
+    } on Object catch (e, s) {
+      Zone.current.handleUncaughtError(e, s);
+    }
   }
 
   Future<void> _check(
@@ -380,9 +458,9 @@ class QueryDoctor extends QueryInterceptor {
     );
     if (issues.isNotEmpty) {
       _reports.add(report);
-      (options.onIssue ?? print)(report);
+      _notify(options.onIssue ?? print, report);
     }
-    onQuery?.call(report);
+    if (onQuery != null) _notify(onQuery, report);
   }
 
   PlanAnalyzer _analyzer(Set<String>? knownTables) => _FilteredAnalyzer(

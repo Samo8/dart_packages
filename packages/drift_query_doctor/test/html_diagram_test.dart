@@ -129,7 +129,12 @@ void main() {
     expect(steps['test'], isFalse);
     expect(steps['tables'], ['steps']);
     expect(steps['issues'], [
-      {'kind': 'fullScan', 'table': 'steps', 'detail': 'SCAN steps'},
+      {
+        'kind': 'fullScan',
+        'table': 'steps',
+        'detail': 'SCAN steps',
+        'known': false,
+      },
     ]);
     expect((steps['suggestions'] as List).single, {
       'table': 'steps',
@@ -208,6 +213,51 @@ void main() {
     expect((_report.summary['tablesWithNewIssues']! as List), [
       'steps',
     ], reason: 'reviews is flagged only by test code');
+  });
+
+  test('with a baseline, a statement is listed once and known issues are '
+      'marked', () {
+    const scan = QueryIssue(
+      kind: IssueKind.fullScan,
+      table: 'steps',
+      detail: 'SCAN steps',
+    );
+    const sort = QueryIssue(
+      kind: IssueKind.tempBTree,
+      table: null,
+      detail: 'USE TEMP B-TREE FOR ORDER BY',
+    );
+    final mixed = _stmt(
+      'SELECT * FROM steps WHERE created_at > ? ORDER BY title',
+      tables: ['steps'],
+      issues: const [scan, sort],
+    );
+    final known = _stmt(
+      'SELECT * FROM reviews WHERE body = ?',
+      tables: ['reviews'],
+      issues: const [
+        QueryIssue(
+          kind: IssueKind.fullScan,
+          table: 'reviews',
+          detail: 'SCAN reviews',
+        ),
+      ],
+    );
+    final html = QueryDoctorReport(
+      schema: hubSchema,
+      reports: [mixed, known],
+      baseline: Baseline.fromReports([
+        known,
+        mixed.withIssues(const [sort]),
+      ]),
+    ).toHtml();
+    final statements = (data(html)['statements']! as List).cast<Map>();
+    expect(statements.map((s) => s['status']), ['new', 'known']);
+    expect(
+      [for (final i in statements.first['issues'] as List) i['known']],
+      [false, true],
+    );
+    expect(html, contains('!i.known'));
   });
 
   test('writes are marked, so a table with only writes has its own style', () {

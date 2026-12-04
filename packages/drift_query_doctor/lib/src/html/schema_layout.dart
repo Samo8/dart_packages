@@ -118,7 +118,6 @@ class SchemaLayout {
     this.joins,
     this.unjoined,
     this.mainGroup,
-    this.unjoinedLabel,
   );
 
   /// Card metrics, shared with the HTML renderer.
@@ -150,9 +149,6 @@ class SchemaLayout {
 
   /// The box around the largest group of joined tables, if there is one.
   final LayoutBox? mainGroup;
-
-  /// Where the "No joins" label goes, if there are unjoined tables.
-  final ({double x, double y})? unjoinedLabel;
 
   /// The box around every card.
   LayoutBox get bounds => cards.isEmpty
@@ -232,13 +228,11 @@ class SchemaLayout {
 
     final cards = <String, LayoutBox>{};
     LayoutBox? main;
-    ({double x, double y})? label;
 
     if (joined.isEmpty) {
       // Nothing joins: one grid, about as wide as it is tall.
       final cols = math.max(1, math.sqrt(unjoined.length).ceil());
       _grid(unjoined, sizes, cols, 0, 0, cards);
-      if (unjoined.isNotEmpty) label = (x: 0, y: -10);
     } else {
       cards.addAll(_group(joined.first, neighbours, sizes));
       main = LayoutBox.around([for (final t in joined.first) cards[t]!]);
@@ -262,7 +256,7 @@ class SchemaLayout {
         ['below'],
       ]) {
         final trial = Map.of(cards);
-        final l = _ring(main, blocks, trial, unjoined.isNotEmpty, sides);
+        _ring(main, blocks, trial, sides);
         final b = LayoutBox.around(trial.values);
         final far = unjoined.any((t) => trial[t]!.distanceTo(main!) > widest);
         // Wider than 1.8:1 risks sideways scrolling on a laptop screen.
@@ -273,7 +267,6 @@ class SchemaLayout {
         if (score < bestScore - 1e-9) {
           bestScore = score;
           best = trial;
-          label = l;
         }
       }
       cards
@@ -281,20 +274,18 @@ class SchemaLayout {
         ..addAll(best!);
     }
 
-    return SchemaLayout._(cards, rows, joins, unjoined, main, label);
+    return SchemaLayout._(cards, rows, joins, unjoined, main);
   }
 
   /// Places [blocks] in rings around [main], filling [sides] in order (a
   /// column on the right, a row below), so every block in the first ring
-  /// touches the main group's edge. Returns where the "No joins" label goes.
-  static ({double x, double y})? _ring(
+  /// touches the main group's edge.
+  static void _ring(
     LayoutBox main,
     List<(List<String>, Map<String, LayoutBox>)> blocks,
     Map<String, LayoutBox> cards,
-    bool hasUnjoined,
     List<String> sides,
   ) {
-    ({double x, double y})? label;
     var around = main;
     var i = 0;
     while (i < blocks.length) {
@@ -313,7 +304,6 @@ class SchemaLayout {
             if (placed > 0 && y + box.h > limit) {
               break;
             }
-            if (label == null && hasUnjoined) label = (x: x, y: y - 10);
             _put(blocks[i].$2, box, x, y, cards);
             ringRight = math.max(ringRight, x + box.w);
             ringBottom = math.max(ringBottom, y + box.h);
@@ -332,7 +322,6 @@ class SchemaLayout {
             if (placed > 0 && x + box.w > limit) {
               break;
             }
-            if (label == null && hasUnjoined) label = (x: x, y: y - 10);
             _put(blocks[i].$2, box, x, y, cards);
             ringRight = math.max(ringRight, x + box.w);
             x += box.w + gap;
@@ -347,7 +336,6 @@ class SchemaLayout {
       }
       around = LayoutBox.around(cards.values);
     }
-    return label;
   }
 
   static void _put(

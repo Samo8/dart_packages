@@ -52,17 +52,27 @@ class QueryDoctorReport {
       if (includeTests || !r.isTestCallSite) r,
   ];
 
-  /// Statements run from test code, listed apart unless [includeTests].
+  /// Statements run from test code, listed apart unless [includeTests]:
+  /// clean ones too, as the summary's `testStatements` counts them. The
+  /// Markdown page lists only those with issues.
   List<QueryReport> get testReports => [
     if (!includeTests)
       for (final r in reports)
         if (r.isTestCallSite) r,
   ];
 
-  /// Counted statements without issues, as recorded with `recordAll`.
+  /// Counted statements explained without issues, as recorded with
+  /// `recordAll`. `INSERT`s are not explained: they are [insertReports].
   List<QueryReport> get cleanReports => [
     for (final r in countedReports)
-      if (r.issues.isEmpty) r,
+      if (r.isChecked && r.issues.isEmpty) r,
+  ];
+
+  /// Counted `INSERT`s, recorded with `recordAll`: no plan, only the table
+  /// they write.
+  List<QueryReport> get insertReports => [
+    for (final r in countedReports)
+      if (!r.isChecked) r,
   ];
 
   /// Schema tables that no counted statement read with a plan: no `SELECT`,
@@ -217,6 +227,7 @@ class QueryDoctorReport {
       'newStatements': news.length,
       'knownStatements': knownReports.length,
       'cleanStatements': cleanReports.length,
+      'insertStatements': insertReports.length,
       'testStatements': testReports.length,
       'newIssuesByKind': {
         for (final kind in IssueKind.values)
@@ -239,6 +250,10 @@ class QueryDoctorReport {
     'knownIssues': [for (final r in knownReports) r.toJson()],
     'cleanStatements': [
       for (final r in cleanReports)
+        {'sql': r.sql, 'callSite': r.callSite, 'tables': r.tables},
+    ],
+    'insertStatements': [
+      for (final r in insertReports)
         {'sql': r.sql, 'callSite': r.callSite, 'tables': r.tables},
     ],
     'testStatements': [for (final r in testReports) r.toJson()],
@@ -292,7 +307,9 @@ class QueryDoctorReport {
     }
     final notChecked = tablesNotChecked;
     final onlyWritten = tablesOnlyWritten.toSet();
-    if (cleanReports.isNotEmpty && notChecked.isNotEmpty) {
+    // Only with `recordAll` do clean reads and INSERTs show up at all.
+    final recordedAll = cleanReports.isNotEmpty || insertReports.isNotEmpty;
+    if (recordedAll && notChecked.isNotEmpty) {
       String names(Iterable<String> t) => t.map((n) => '`$n`').join(', ');
       final unread = notChecked.where((t) => !onlyWritten.contains(t));
       out

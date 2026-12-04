@@ -327,10 +327,7 @@ class SchemaMap {
   /// dashed, so they stay apart from real foreign keys. Without them such a
   /// schema is a set of unconnected boxes.
   String toMermaid({Map<String, String> links = const {}}) {
-    final parsed = [
-      for (final MapEntry(key: from, value: to) in links.entries)
-        (_column(from, 'from'), _column(to, 'to')),
-    ];
+    final parsed = checkLinks(links);
     final out = StringBuffer('erDiagram\n');
     for (final t in tables) {
       final fkColumns = {for (final f in t.foreignKeys) f.from};
@@ -362,6 +359,15 @@ class SchemaMap {
     }
     return out.toString();
   }
+
+  /// [links] split into `(table, column)` pairs. Throws an [ArgumentError]
+  /// for one that is not `table.column` or names a table not in [tables].
+  List<((String, String), (String, String))> checkLinks(
+    Map<String, String> links,
+  ) => [
+    for (final MapEntry(key: from, value: to) in links.entries)
+      (_column(from, 'from'), _column(to, 'to')),
+  ];
 
   /// Splits `table.column` and checks the table exists.
   (String, String) _column(String ref, String side) {

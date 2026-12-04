@@ -219,11 +219,12 @@ const htmlJs = r'''
   function visible() {
     return D.statements.filter(function (s) { return includeTests || !s.test; });
   }
-  // The issue kinds [s] has on [table]. Each issue's table is resolved in
-  // Dart (QueryReport.tableOf), so the page counts what the report counts.
+  // The new issue kinds [s] has on [table]; issues the baseline accepts
+  // (known) do not colour tables. Each issue's table is resolved in Dart
+  // (QueryReport.tableOf), so the page counts what the report counts.
   function kindsOn(s, table) {
     var out = new Set();
-    s.issues.forEach(function (i) { if (i.table === table) out.add(i.kind); });
+    s.issues.forEach(function (i) { if (i.table === table && !i.known) out.add(i.kind); });
     return out;
   }
 
@@ -727,7 +728,7 @@ const htmlJs = r'''
     });
     var flagged = 0;
     tableKinds.forEach(function (s) { if (s.size) flagged++; });
-    var withIssues = vis.filter(function (s) { return s.issues.length; }).length;
+    var withIssues = vis.filter(function (s) { return s.status === 'new'; }).length;
     var tests = D.statements.length - vis.length;
     $('counts').textContent = flagged + ' of ' + D.tables.length + ' tables flagged, ' +
       withIssues + ' of ' + vis.length + ' statements with issues' +
@@ -735,9 +736,12 @@ const htmlJs = r'''
   }
 
   // ---- Side panel -------------------------------------------------------------
-  var panel = $('panel'), body = $('panel-body'), selected = null;
+  // [shown]: what the open panel lists, to draw it again when the test
+  // toggle changes.
+  var panel = $('panel'), body = $('panel-body'), selected = null, shown = null;
   function closePanel() {
     panel.hidden = true;
+    shown = null;
     if (selected) selected.classList.remove('sel');
     selected = null;
   }
@@ -791,6 +795,7 @@ const htmlJs = r'''
   function openTable(name) {
     var t = tables.get(name);
     if (!t) return;
+    shown = { table: name };
     if (selected) selected.classList.remove('sel');
     selected = cards.get(name);
     if (selected) selected.classList.add('sel');
@@ -826,6 +831,9 @@ const htmlJs = r'''
   }
 
   function openFile(file) {
+    if (selected) selected.classList.remove('sel');
+    selected = null;
+    shown = { file: file };
     showPanel([h('h2', { text: file })].concat(statementsSection(D.statements.filter(function (s) {
       return (s.file || '(unknown call site)') === file;
     }), 'Statements')));
@@ -958,7 +966,8 @@ const htmlJs = r'''
     includeTests = e.target.checked;
     overlay();
     if (codeDrawn) { drawCode(); }
-    if (!panel.hidden && selected) openTable(selected.getAttribute('data-drag'));
+    if (shown && shown.table != null) openTable(shown.table);
+    else if (shown) openFile(shown.file);
   });
 
   var list = $('table-names');
@@ -1026,7 +1035,8 @@ const htmlJs = r'''
   requestAnimationFrame(function () {
     schemaView.fit();
     // Deep links: #code opens the Code -> tables view, #table=name a panel.
-    var hash = decodeURIComponent(location.hash.slice(1));
+    var hash = location.hash.slice(1);
+    try { hash = decodeURIComponent(hash); } catch (e) { /* keep it raw */ }
     if (hash === 'code' && report) show('code');
     if (hash.indexOf('table=') === 0) openTable(hash.slice(6));
   });

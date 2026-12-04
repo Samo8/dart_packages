@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 
 import '../plan_analyzer.dart';
+import '../query_doctor.dart';
+import '../schema_map.dart';
 import 'db_commands.dart';
 import 'report_command.dart';
 
@@ -26,6 +28,9 @@ abstract final class ExitCode {
 
   /// An input file or directory does not exist.
   static const noInput = 66;
+
+  /// An output file cannot be written.
+  static const cantCreate = 73;
 }
 
 /// Thrown by commands to stop with [exitCode] and [message] on stderr.
@@ -56,7 +61,8 @@ Future<int> runCli(
           'Finds drift queries that scan whole tables or sort without an '
               'index, and maps the schema.\n\n'
               'Exit codes: 0 ok, 1 issues found with --fail, 64 bad usage, '
-              '65 bad input data, 66 input not found.',
+              '65 bad input data or --link, 66 input not found, 73 cannot '
+              'write output.',
         )
         ..addCommand(ReportCommand(o, e))
         ..addCommand(SchemaCommand(o, e, env))
@@ -97,10 +103,13 @@ extension IssueFilterOptions on Command<int> {
   Set<String> get allowTables =>
       argResults!.multiOption('allow-tables').toSet();
 
-  /// Keeps the issues the filter options allow.
-  bool keeps(QueryIssue issue) =>
-      checks.contains(issue.kind) &&
-      (issue.table == null || !allowTables.contains(issue.table));
+  /// [report] with only the issues the filter options allow. A sort counts
+  /// on the table [QueryReport.tableOf] gives it.
+  QueryReport filtered(QueryReport report) => report.withIssues([
+    for (final i in report.issues)
+      if (checks.contains(i.kind) && !allowTables.contains(report.tableOf(i)))
+        i,
+  ]);
 
   /// `--link child.col=parent.col`, repeatable.
   void addLinkOption() {
@@ -114,14 +123,27 @@ extension IssueFilterOptions on Command<int> {
     );
   }
 
-  Map<String, String> get links {
+  /// The `--link` options, checked against [schema] so every format fails
+  /// the same way on a bad one: exit code 65.
+  Map<String, String> linksFor(SchemaMap schema) {
     final links = <String, String>{};
     for (final link in argResults!.multiOption('link')) {
       final parts = link.split('=');
       if (parts.length != 2) {
-        throw UsageException('Bad --link "$link".', usage);
+        throw CliError(
+          ExitCode.data,
+          'Bad --link: $link (expected child.col=parent.col)',
+        );
       }
       links[parts[0]] = parts[1];
+    }
+    try {
+      schema.checkLinks(links);
+    } on ArgumentError catch (e) {
+      throw CliError(
+        ExitCode.data,
+        'Bad --link: ${e.invalidValue} (${e.message})',
+      );
     }
     return links;
   }
@@ -131,9 +153,22 @@ extension IssueFilterOptions on Command<int> {
     if (outPath == null) {
       out.write(text);
     } else {
-      File(outPath)
+      writeFile(outPath, text);
+    }
+  }
+
+  /// Writes [text] to [path], creating its directory, or fails with exit
+  /// code 73.
+  void writeFile(String path, String text) {
+    try {
+      File(path)
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(text);
+    } on FileSystemException catch (e) {
+      throw CliError(
+        ExitCode.cantCreate,
+        'Could not write $path: ${e.osError?.message ?? e.message}',
+      );
     }
   }
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../call_site.dart';
 import '../index_suggestion.dart';
+import '../plan_analyzer.dart';
 import '../query_doctor.dart';
 import '../query_doctor_report.dart';
 import '../schema_map.dart';
@@ -87,16 +88,29 @@ List<Map<String, Object?>> _statements(QueryDoctorReport counted) {
     includeTests: true,
     allowTables: counted.allowTables,
   );
-  Map<String, Object?> entry(QueryReport r, String status) {
+  // One entry per statement: an issue the baseline accepts is marked
+  // known, and only new ones colour tables.
+  Map<String, Object?> entry(QueryReport r) {
     final file = r.callSiteFile;
     final short = file == null ? null : shortFile(file);
+    final baseline = report.baseline;
+    bool known(QueryIssue i) => baseline?.accepts(r.sql, i) ?? false;
     return {
       'sql': r.sql,
-      'status': status,
+      'status': r.issues.isEmpty
+          ? 'clean'
+          : r.issues.every(known)
+          ? 'known'
+          : 'new',
       'issues': [
         for (final i in r.issues)
           // Resolved as the report counts it, so the page agrees with it.
-          {'kind': i.kind.name, 'table': r.tableOf(i), 'detail': i.detail},
+          {
+            'kind': i.kind.name,
+            'table': r.tableOf(i),
+            'detail': i.detail,
+            'known': known(i),
+          },
       ],
       'tables': {...r.tables, for (final i in r.issues) ?r.tableOf(i)}.toList()
         ..sort(),
@@ -120,11 +134,9 @@ List<Map<String, Object?>> _statements(QueryDoctorReport counted) {
     };
   }
 
-  return [
-    for (final r in report.newReports) entry(r, 'new'),
-    for (final r in report.knownReports) entry(r, 'known'),
-    for (final r in report.cleanReports) entry(r, 'clean'),
-  ];
+  final entries = [for (final r in report.countedReports) entry(r)];
+  const order = {'new': 0, 'known': 1, 'clean': 2};
+  return entries..sort((a, b) => order[a['status']]! - order[b['status']]!);
 }
 
 String _escape(String s) => s

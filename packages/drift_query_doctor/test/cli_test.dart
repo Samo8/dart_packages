@@ -85,7 +85,10 @@ void main() {
         );
         final appOnly = await cli(['report', dir, '--fail']);
         expect(appOnly.code, 0);
-        expect(appOnly.err, contains('1 from test code only (not counted)'));
+        expect(
+          appOnly.err,
+          contains('1 more from test code only (not counted)'),
+        );
         expect(appOnly.out, contains('## From test code only (not counted)'));
 
         final all = await cli(['report', dir, '--fail', '--include-tests']);
@@ -101,6 +104,7 @@ void main() {
         'newStatements': 1,
         'knownStatements': 0,
         'cleanStatements': 0,
+        'insertStatements': 0,
         'testStatements': 0,
         'newIssuesByKind': {'fullScan': 1, 'tempBTree': 0, 'automaticIndex': 0},
         'tablesWithNewIssues': ['items'],
@@ -115,6 +119,7 @@ void main() {
         'newIssues',
         'knownIssues',
         'cleanStatements',
+        'insertStatements',
         'testStatements',
         'suggestedIndexes',
         'schema',
@@ -187,6 +192,33 @@ void main() {
       expect(sortsOnly.code, 0);
     });
 
+    test('--allow-tables drops a sort on the table it belongs to', () async {
+      QueryReportCollector(reports).add(
+        const QueryReport(
+          sql: 'SELECT * FROM "items" ORDER BY "title"',
+          plan: [
+            PlanRow(id: 3, parent: 0, detail: 'USE TEMP B-TREE FOR ORDER BY'),
+          ],
+          issues: [
+            QueryIssue(
+              kind: IssueKind.tempBTree,
+              table: null,
+              detail: 'USE TEMP B-TREE FOR ORDER BY',
+            ),
+          ],
+          tables: ['items'],
+        ),
+      );
+      final r = await cli([
+        'report',
+        reports,
+        '--allow-tables',
+        'items',
+        '--fail',
+      ]);
+      expect(r.code, 0);
+    });
+
     test('--link draws a convention join', () async {
       final r = await cli([
         'report',
@@ -221,11 +253,58 @@ void main() {
         (await cli(['report', reports, '-b', '${tmp.path}/bad.json'])).code,
         ExitCode.data,
       );
-      expect(
-        (await cli(['report', reports, '--link', 'nope.x=items.id'])).code,
-        ExitCode.data,
-      );
       expect((await cli(['nope'])).code, ExitCode.usage);
+    });
+
+    test('a bad --link exits 65 in every format', () async {
+      for (final format in ['markdown', 'json', 'html']) {
+        for (final link in ['nope.x=items.id', 'items.id', 'a=b=c']) {
+          final r = await cli([
+            'report',
+            reports,
+            '-f',
+            format,
+            '--link',
+            link,
+          ]);
+          expect(r.code, ExitCode.data, reason: '$format $link');
+          expect(r.err, contains('Bad --link'));
+        }
+      }
+    });
+
+    test('unreadable report or schema files exit 65', () async {
+      final reportFile = Directory(
+        reports,
+      ).listSync().whereType<File>().firstWhere((f) => f.path.endsWith('l'));
+      reportFile.writeAsStringSync('{"sql": tru', mode: FileMode.append);
+      var r = await cli(['report', reports]);
+      expect(r.code, ExitCode.data);
+      expect(r.err, contains('Bad file'));
+
+      reportFile.writeAsStringSync('');
+      Directory(reports)
+          .listSync()
+          .whereType<File>()
+          .firstWhere((f) => f.path.endsWith('.json'))
+          .writeAsStringSync('[]');
+      r = await cli(['report', reports]);
+      expect(r.code, ExitCode.data);
+    });
+
+    test('an output that cannot be written exits 73', () async {
+      final file = File('${tmp.path}/a-file')..writeAsStringSync('');
+      final out = await cli(['report', reports, '-o', '${file.path}/r.md']);
+      expect(out.code, ExitCode.cantCreate);
+      expect(out.err, contains('Could not write'));
+      final baseline = await cli([
+        'report',
+        reports,
+        '-b',
+        '${file.path}/b.json',
+        '--update-baseline',
+      ]);
+      expect(baseline.code, ExitCode.cantCreate);
     });
   });
 
@@ -342,6 +421,15 @@ void main() {
         expect(json['withIndex'], [index]);
       });
 
+      test('works with FTS5 tables in the schema', () async {
+        sqlite3.open(dbFile)
+          ..execute('CREATE VIRTUAL TABLE search USING fts5(body)')
+          ..close();
+        final r = await cli(['explain', dbFile, sql, '--with-index', index]);
+        expect(r.code, 0, reason: r.err);
+        expect(r.out, contains('USING INDEX steps_recipe_id'));
+      });
+
       test('a bad statement is a data error', () async {
         final r = await cli([
           'explain',
@@ -397,6 +485,17 @@ void main() {
       expect(
         (await cli(['explain', dbFile, 'SELEC nope'])).code,
         ExitCode.data,
+      );
+      final two = await cli([
+        'explain',
+        dbFile,
+        'SELECT * FROM recipes; SELECT * FROM steps',
+      ]);
+      expect(two.code, ExitCode.data);
+      expect(two.err, contains('one statement'));
+      expect(
+        (await cli(['explain', dbFile, 'SELECT * FROM recipes;'])).code,
+        0,
       );
       expect(
         (await cli(['explain', '${tmp.path}/x.db', 'SELECT 1'])).code,

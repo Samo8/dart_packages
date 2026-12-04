@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull;
@@ -86,6 +87,9 @@ void main() {
       expect(report.tablesNotChecked, ['tags', 'statuses']);
       expect(report.tablesOnlyWritten, ['tags']);
       expect(report.summary['tablesNotChecked'], ['tags', 'statuses']);
+      // An INSERT is not explained, so it is not a clean statement.
+      expect(report.summary['cleanStatements'], 1);
+      expect(report.summary['insertStatements'], 1);
       expect(
         report.toMarkdown(),
         contains(
@@ -127,6 +131,68 @@ void main() {
       expect(await callSite(const []), contains('helpers/open_db.dart'));
       final skipped = await callSite(const ['test/support/helpers/']);
       expect(skipped, contains('writes_and_call_sites_test.dart'));
+    });
+
+    test(
+      'app code running a statement a test ran first is reported too',
+      () async {
+        final seen = <QueryReport>[];
+        // Frames of this file are skipped, so a query made here has no call
+        // site: not test code. The helper stays test code.
+        final db = open(
+          QueryDoctorOptions(
+            onIssue: seen.add,
+            skipFrames: const ['writes_and_call_sites_test.dart'],
+          ),
+        );
+        addTearDown(db.close);
+        await countItems(db);
+        await countItems(db);
+        expect(seen.map((r) => r.isTestCallSite), [true]);
+        await db
+            .customSelect(
+              'SELECT count(*) FROM items WHERE title = ?',
+              variables: [const Variable('y')],
+            )
+            .get();
+        expect(seen.map((r) => r.isTestCallSite), [true, false]);
+        await countItems(db);
+        expect(seen, hasLength(2));
+      },
+    );
+  });
+
+  group('interceptor', () {
+    test('batches are checked, and their INSERTs recorded', () async {
+      final issues = <QueryReport>[];
+      final all = <QueryReport>[];
+      final db = open(
+        QueryDoctorOptions(onIssue: issues.add, onQuery: all.add),
+      );
+      addTearDown(db.close);
+      await db.batch((b) {
+        b.insert(db.items, ItemsCompanion.insert(category: 'a', title: 't'));
+        b.insert(db.items, ItemsCompanion.insert(category: 'b', title: 'u'));
+        b.deleteWhere(db.items, (t) => t.title.equals('t'));
+      });
+      final delete = issues.single;
+      expect(await db.select(db.items).get(), hasLength(1));
+      expect(delete.sql, startsWith('DELETE FROM "items"'));
+      expect(delete.issues.single.kind, IssueKind.fullScan);
+      expect(all.where((r) => r.sql.startsWith('INSERT')), hasLength(1));
+    });
+
+    test('a throwing callback does not stop the query', () async {
+      final errors = <Object>[];
+      final rows = await runZonedGuarded(() async {
+        final db = open(
+          QueryDoctorOptions(onIssue: (_) => throw StateError('callback')),
+        );
+        addTearDown(db.close);
+        return (db.select(db.items)..where((t) => t.title.equals('x'))).get();
+      }, (e, _) => errors.add(e));
+      expect(rows, isEmpty);
+      expect(errors.single, isA<StateError>());
     });
   });
 }

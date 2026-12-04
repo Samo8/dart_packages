@@ -39,10 +39,10 @@ Other forms to parse: `SCAN a USING COVERING INDEX x` (usually fine), `SEARCH a 
 ### Prior art
 [saropa_drift_advisor](https://pub.dev/packages/saropa_drift_advisor) is a debug HTTP server and VS Code extension that can explain a plan on demand. Nothing on pub.dev checks every query automatically or fails a test on a full scan. That is the gap.
 
-## MVP scope (v0.1)
+## MVP scope
 
 1. `QueryDoctor` (a `QueryInterceptor`)
-   - `runSelect` / `runUpdate` / `runDelete`: explain once per distinct SQL, classify, report, then run the query.
+   - `runSelect` / `runUpdate` / `runDelete` / `runBatched`: explain once per distinct SQL, classify, report, then run the query. A statement only test code ran is checked again the first time app code runs it.
    - `QueryDoctorOptions`: which checks are on, `allowTables` (small lookup tables), `onIssue` callback (default: `print` a warning with SQL, plan and call site).
 2. `PlanAnalyzer`: pure function `List<PlanRow> -> List<QueryIssue>`. No db needed, so it is easy to unit-test with recorded plans.
 3. Public API
@@ -50,7 +50,7 @@ Other forms to parse: `SCAN a USING COVERING INDEX x` (usually fine), `SEARCH a 
    - `expectNoFullScans(db, () async { ... }, {allowTables})`: uses `runWithInterceptor`, collects issues, fails with the offending SQL and plan.
 4. Tests: an in-memory drift db (`NativeDatabase.memory()`) with indexed and unindexed tables, joins, ORDER BY, transactions and `customSelect`.
 
-## Schema map (v0.2): for developers and agents
+## Schema map: for developers and agents
 Every output is plain text first, so agents can read it without a UI.
 
 - Read tables, columns, primary keys, indexes and foreign keys at runtime from `sqlite_schema`, `PRAGMA table_info`, `PRAGMA index_list` and `PRAGMA foreign_key_list`. This also covers tables made with `customStatement`, which drift's generated code would miss.
@@ -61,21 +61,21 @@ Every output is plain text first, so agents can read it without a UI.
 
 ## Later
 - DevTools extension tab listing queries by count and issues, with suggested `CREATE INDEX` statements.
-- Index suggestions from the `WHERE` / `ORDER BY` columns in the plan (`(cat=?)`).
 - Optional `ANALYZE` with seeded fake data for more realistic plans.
 
 ## Order of work
 1. ~~`PlanAnalyzer` + unit tests from recorded plans.~~ Done: fixtures in `test/fixtures/plans.json`, re-record with `dart run tool/record_plans.dart`.
 2. ~~`QueryDoctor` interceptor + integration tests on an in-memory db.~~ Done.
 3. ~~`expectNoFullScans`.~~ Done; throws `QueryDoctorFailure`, so no runtime dependency on `package:test`.
-4. ~~Example app, README~~, publish 0.1.0. Docs done and `dart pub publish --dry-run` passes; publishing is manual.
-5. ~~Schema map: Mermaid, JSON, markdown report.~~ Done, shipped in 0.1.0. Index suggestions only for automatic-index plans so far.
+4. ~~Example app, README.~~ Done; `dart pub publish --dry-run` passes, publishing is manual (item 11).
+5. ~~Schema map: Mermaid, JSON, markdown report.~~ Done, with index suggestions from automatic-index plans and from `WHERE` / `ORDER BY`.
 6. ~~Try it in a real app with a customSelect-heavy schema.~~ Done on a real Flutter app; its findings shaped the floor, call sites, collector and suggestions.
 7. ~~CLI for people, CI and agents~~: `report` (gate, baseline), `schema` and `explain` on a `.sqlite` file, JSON with `version`.
 8. ~~HTML diagram~~: a deterministic layout in Dart (`lib/src/html/schema_layout.dart`, tested for overlap, distance and aspect ratio), an inline-JS page (`html_diagram.dart`, `html_assets.dart`) with a report overlay and a Code → tables view. `recordAll` / `onQuery` record clean statements.
 9. ~~Second trial feedback~~: app-first counting, recorded `INSERT`s, better candidates, `skipFrames`, `explain --with-index`, and a key for the page.
 10. ~~Encrypted files~~ in `schema` and `explain` (sqlite3mc, SQLCipher 4 via `--cipher sqlcipher --legacy 4`), tested by `tool/check_encryption.sh`.
-11. Next: first pub.dev release (0.0.1), then the DevTools tab.
+11. ~~Review pass~~: batches checked, app call sites win over test ones, callback errors never break a query, quoted index names, FTS5 schemas in `explain --with-index`, exit codes for bad files (65) and unwritable output (73), `insertStatements` apart from `cleanStatements`.
+12. Next: first pub.dev release (0.0.1), then an in-app viewer.
 
 ## Sources
 - SQLite, [EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html): output format, SCAN vs. SEARCH, temp B-trees.
@@ -83,4 +83,4 @@ Every output is plain text first, so agents can read it without a UI.
 - [dbschema.com: SQLite explain plan](https://dbschema.com/blog/sqlite/explain-plan/): covering index vs. `USING INDEX`.
 - drift source, `lib/src/runtime/executor/interceptor.dart` (`QueryInterceptor`, `interceptWith`) and `lib/src/runtime/api/connection_user.dart` (`runWithInterceptor`), drift 2.35.4.
 - Prior art: [saropa_drift_advisor](https://pub.dev/packages/saropa_drift_advisor).
-- Local check: `tool/explain_spike.dart` reproduces the plan table above.
+- Local check: `dart run tool/record_plans.dart` re-records the plans in `test/fixtures/plans.json`.

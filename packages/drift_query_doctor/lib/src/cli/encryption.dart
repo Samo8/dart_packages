@@ -240,9 +240,13 @@ Database openDatabase(String path, Unlock? unlock) {
 Database planCopy(Database db) {
   final copy = sqlite3.openInMemory();
   try {
+    // Shadow tables (an FTS5 table's `_data`, `_idx`, ...) are made again
+    // by their virtual table, so copying them too would fail.
     final rows = db.select(
       "SELECT type, sql FROM sqlite_schema WHERE sql IS NOT NULL "
-      "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+      "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
+      "AND name NOT IN "
+      "(SELECT name FROM pragma_table_list WHERE type = 'shadow')",
     );
     // Tables first, then what depends on them.
     const order = {'table': 0, 'index': 1, 'view': 2, 'trigger': 3};
