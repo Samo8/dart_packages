@@ -1,0 +1,177 @@
+import 'plan_analyzer.dart';
+import 'query_doctor.dart';
+
+/// A `CREATE INDEX` that would likely remove an issue.
+class IndexSuggestion {
+  const IndexSuggestion({
+    required this.table,
+    required this.columns,
+    required this.candidate,
+  });
+
+  /// Reads a suggestion back from [toJson].
+  factory IndexSuggestion.fromJson(Map<String, Object?> json) =>
+      IndexSuggestion(
+        table: json['table']! as String,
+        columns: (json['columns']! as List).cast<String>(),
+        candidate: json['candidate']! as bool,
+      );
+
+  final String table;
+  final List<String> columns;
+
+  /// True when read from the query's `WHERE` and `ORDER BY` text rather than
+  /// from an index sqlite built itself. Check how selective the columns are
+  /// before adding it.
+  final bool candidate;
+
+  String get name => '${table}_${columns.join('_')}';
+
+  String get sql => 'CREATE INDEX $name ON $table (${columns.join(', ')});';
+
+  Map<String, Object?> toJson() => {
+    'table': table,
+    'columns': columns,
+    'candidate': candidate,
+    'sql': sql,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is IndexSuggestion &&
+      other.table == table &&
+      other.candidate == candidate &&
+      other.columns.join('\u0000') == columns.join('\u0000');
+
+  @override
+  int get hashCode => Object.hash(table, candidate, Object.hashAll(columns));
+
+  @override
+  String toString() => candidate ? '$sql -- candidate' : sql;
+
+  /// Suggestions for every issue in [report].
+  ///
+  /// An automatic index names its columns in the plan, so it gives a firm
+  /// suggestion. A full scan or temp B-tree gives a candidate built from the
+  /// equality and `IN` columns of a simple `WHERE`, then the `ORDER BY`
+  /// columns. Anything less simple (joins, subqueries, `OR`, function calls)
+  /// gives none.
+  static List<IndexSuggestion> forReport(QueryReport report) {
+    final out = <IndexSuggestion>{};
+    for (final issue in report.issues) {
+      if (forAutomaticIndex(issue) case final s?) out.add(s);
+    }
+    final hasScanOrSort = report.issues.any(
+      (i) => i.kind == IssueKind.fullScan || i.kind == IssueKind.tempBTree,
+    );
+    if (hasScanOrSort) {
+      final tables = {for (final i in report.issues) ?i.table};
+      if (fromSql(report.sql) case final s?
+          when tables.isEmpty || tables.contains(s.table)) {
+        out.add(s);
+      }
+    }
+    return out.toList();
+  }
+
+  static final _automaticColumns = RegExp(r'AUTOMATIC .*INDEX \((.+)\)$');
+
+  /// The index sqlite built for an [IssueKind.automaticIndex] issue, from
+  /// its plan detail, e.g. `(label=? AND kind>?)`.
+  static IndexSuggestion? forAutomaticIndex(QueryIssue issue) {
+    final table = issue.table;
+    if (issue.kind != IssueKind.automaticIndex || table == null) return null;
+    final match = _automaticColumns.firstMatch(issue.detail);
+    if (match == null) return null;
+    final columns = [
+      for (final term in match.group(1)!.split(' AND '))
+        ?RegExp(r'^\w+').stringMatch(term.trim()),
+    ];
+    if (columns.isEmpty) return null;
+    return IndexSuggestion(table: table, columns: columns, candidate: false);
+  }
+
+  static final _name = r'(?:"(?:[^"]|"")+"|\w+)';
+  static final _strings = RegExp(r"'(?:[^']|'')*'");
+  static final _select = RegExp(r'\bSELECT\b', caseSensitive: false);
+  static final _table = RegExp(
+    '\\b(?:FROM|UPDATE)\\s+($_name)(?:\\s+(?:AS\\s+)?($_name))?',
+    caseSensitive: false,
+  );
+  static final _join = RegExp(
+    r'\bJOIN\b|\bFROM\s+\S+(?:\s+\S+)?\s*,',
+    caseSensitive: false,
+  );
+  static final _where = RegExp(
+    r'\bWHERE\b(.*?)(?=\bGROUP\s+BY\b|\bORDER\s+BY\b|\bLIMIT\b|\bRETURNING\b|$)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final _orderBy = RegExp(
+    r'\bORDER\s+BY\b(.*?)(?=\bLIMIT\b|\bRETURNING\b|$)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final _or = RegExp(r'\bOR\b', caseSensitive: false);
+  static final _inList = RegExp(r'\bIN\s*\(', caseSensitive: false);
+  static final _and = RegExp(r'\s+AND\s+', caseSensitive: false);
+  static final _eqTerm = RegExp(
+    '^(?:$_name\\.)?($_name)\\s*(?:==?|IN\\b|IS\\b(?!\\s+NOT\\b))',
+    caseSensitive: false,
+  );
+  static final _orderTerm = RegExp(
+    '^(?:$_name\\.)?($_name)(?:\\s+(?:ASC|DESC)\\b)?(?:\\s+NULLS\\s+(?:FIRST|LAST))?\$',
+    caseSensitive: false,
+  );
+
+  /// A candidate index from a single-table statement, as drift writes them:
+  /// `SELECT * FROM "t" WHERE "a" = ? AND "b" IN (?, ?) ORDER BY "c" DESC`
+  /// gives `(a, b, c)`.
+  static IndexSuggestion? fromSql(String sql) {
+    // Literals could hide keywords; their content never matters here.
+    final text = sql
+        .replaceAll(_strings, '?')
+        .trim()
+        .replaceFirst(RegExp(r';$'), '');
+    if (_select.allMatches(text).length > 1 || _join.hasMatch(text)) {
+      return null;
+    }
+    final table = _table.firstMatch(text);
+    if (table == null) return null;
+
+    final columns = <String>[];
+    if (_where.firstMatch(text) case final m?) {
+      final where = m.group(1)!.trim();
+      // OR, function calls and grouping parentheses: no simple prefix.
+      if (_or.hasMatch(where) || where.replaceAll(_inList, '').contains('(')) {
+        return null;
+      }
+      for (final term in where.split(_and)) {
+        if (_eqTerm.firstMatch(term.trim()) case final t?) {
+          columns.add(_unquote(t.group(1)!));
+        }
+        // Ranges, LIKE, != and the like stay out: an index can use at most
+        // one of them, after the equality columns.
+      }
+    }
+    if (_orderBy.firstMatch(text) case final m?) {
+      for (final term in m.group(1)!.split(',')) {
+        final t = _orderTerm.firstMatch(term.trim());
+        if (t == null) break; // An expression: later columns cannot help.
+        final column = _unquote(t.group(1)!);
+        if (!columns.contains(column)) columns.add(column);
+      }
+    }
+    if (columns.isEmpty) return null;
+    return IndexSuggestion(
+      table: _unquote(table.group(1)!),
+      columns: columns,
+      candidate: true,
+    );
+  }
+
+  static String _unquote(String name) =>
+      name.length >= 2 && name.startsWith('"') && name.endsWith('"')
+      ? name.substring(1, name.length - 1).replaceAll('""', '"')
+      : name;
+}

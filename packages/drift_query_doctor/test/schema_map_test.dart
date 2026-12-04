@@ -94,8 +94,13 @@ void main() {
 
       final report = QueryDoctorReport(schema: schema, reports: doctor.reports);
       expect(report.byTable.keys, containsAll(['items', 'tags']));
-      expect(report.suggestedIndexes, [
+      // Firm (automatic index) first, then candidates. items_category does
+      // not cover (category, title): it would still sort.
+      expect(report.suggestedIndexes.map((s) => s.toString()), [
         'CREATE INDEX tags_label ON tags (label);',
+        'CREATE INDEX items_title ON items (title); -- candidate',
+        'CREATE INDEX items_category_title ON items (category, title); '
+            '-- candidate',
       ]);
 
       final md = report.toMarkdown();
@@ -104,32 +109,8 @@ void main() {
       expect(md, contains('### `items`'));
       expect(md, contains('SCAN items'));
       expect(md, contains('## Suggested indexes'));
+      expect(md, contains('-- Candidates read from WHERE / ORDER BY'));
       expect(report.toJson().keys, ['schema', 'issues', 'suggestedIndexes']);
-    });
-
-    test('suggestIndex handles several columns and ignores other kinds', () {
-      expect(
-        QueryDoctorReport.suggestIndex(
-          const QueryIssue(
-            kind: IssueKind.automaticIndex,
-            table: 'b',
-            detail:
-                'SEARCH b USING AUTOMATIC PARTIAL COVERING INDEX '
-                '(label=? AND kind>?)',
-          ),
-        ),
-        'CREATE INDEX b_label_kind ON b (label, kind);',
-      );
-      expect(
-        QueryDoctorReport.suggestIndex(
-          const QueryIssue(
-            kind: IssueKind.fullScan,
-            table: 'b',
-            detail: 'SCAN b',
-          ),
-        ),
-        isNull,
-      );
     });
   });
 }

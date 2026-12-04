@@ -1,4 +1,4 @@
-import 'plan_analyzer.dart';
+import 'index_suggestion.dart';
 import 'query_doctor.dart';
 import 'schema_map.dart';
 
@@ -31,17 +31,32 @@ class QueryDoctorReport {
     return groups;
   }
 
-  /// `CREATE INDEX` statements for the columns sqlite built automatic indexes
-  /// on. Full scans carry no column list in the plan, so they get none.
-  List<String> get suggestedIndexes => {
-    for (final r in reports)
-      for (final i in r.issues) ?suggestIndex(i),
-  }.toList();
+  /// Indexes that would likely remove the issues: firm ones from automatic
+  /// indexes first, then candidates read from `WHERE` / `ORDER BY`. Columns
+  /// that an existing index already starts with are left out.
+  List<IndexSuggestion> get suggestedIndexes {
+    final existing = {
+      for (final t in schema.tables)
+        for (final i in t.indexes) '${t.name}(${i.columns.join(',')}',
+    };
+    bool covered(IndexSuggestion s) {
+      final prefix = '${s.table}(${s.columns.join(',')}';
+      return existing.any((e) => e == prefix || e.startsWith('$prefix,'));
+    }
+
+    final all = {
+      for (final r in reports) ...IndexSuggestion.forReport(r),
+    }.where((s) => !covered(s)).toList();
+    return [
+      ...all.where((s) => !s.candidate),
+      ...all.where((s) => s.candidate),
+    ];
+  }
 
   Map<String, Object?> toJson() => {
     'schema': schema.toJson(),
     'issues': [for (final r in reports) r.toJson()],
-    'suggestedIndexes': suggestedIndexes,
+    'suggestedIndexes': [for (final s in suggestedIndexes) s.toJson()],
   };
 
   String toMarkdown() {
@@ -111,27 +126,19 @@ class QueryDoctorReport {
         ..writeln('## Suggested indexes')
         ..writeln()
         ..writeln('```sql');
-      indexes.forEach(out.writeln);
+      var candidates = false;
+      for (final s in indexes) {
+        if (s.candidate && !candidates) {
+          candidates = true;
+          out.writeln(
+            '-- Candidates read from WHERE / ORDER BY: check how selective '
+            'the columns are first.',
+          );
+        }
+        out.writeln(s.sql);
+      }
       out.writeln('```');
     }
     return out.toString();
-  }
-
-  static final _automaticColumns = RegExp(r'AUTOMATIC .*INDEX \((.+)\)$');
-
-  /// A `CREATE INDEX` statement for an [IssueKind.automaticIndex] issue,
-  /// built from the columns in its plan detail, e.g. `(label=? AND kind=?)`.
-  static String? suggestIndex(QueryIssue issue) {
-    final table = issue.table;
-    if (issue.kind != IssueKind.automaticIndex || table == null) return null;
-    final match = _automaticColumns.firstMatch(issue.detail);
-    if (match == null) return null;
-    final columns = [
-      for (final term in match.group(1)!.split(' AND '))
-        RegExp(r'^\w+').stringMatch(term.trim()),
-    ].whereType<String>().toList();
-    if (columns.isEmpty) return null;
-    return 'CREATE INDEX ${table}_${columns.join('_')} '
-        'ON $table (${columns.join(', ')});';
   }
 }
