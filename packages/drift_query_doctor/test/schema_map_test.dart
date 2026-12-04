@@ -58,6 +58,23 @@ void main() {
     expect(mermaid, contains('  audit }o--|| items : "item_id -> id"\n'));
   });
 
+  test('toMermaid links connect tables without foreign keys', () {
+    final mermaid = schema.toMermaid(
+      links: {'statuses.code': 'items.category'},
+    );
+    expect(mermaid, contains('  statuses }o..|| items : "code -> category"\n'));
+    // Declared foreign keys stay solid.
+    expect(mermaid, contains('  tags }o--|| items : "item_id -> id"\n'));
+    expect(
+      () => schema.toMermaid(links: {'nope.x': 'items.id'}),
+      throwsArgumentError,
+    );
+    expect(
+      () => schema.toMermaid(links: {'items': 'tags.id'}),
+      throwsArgumentError,
+    );
+  });
+
   test('toJson has a stable shape', () {
     final json = schema.toJson();
     final items = (json['tables']! as List).cast<Map>().singleWhere(

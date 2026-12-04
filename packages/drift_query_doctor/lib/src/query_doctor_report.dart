@@ -13,10 +13,17 @@ import 'schema_map.dart';
 /// File('QUERY_DOCTOR.md').writeAsStringSync(report.toMarkdown());
 /// ```
 class QueryDoctorReport {
-  const QueryDoctorReport({required this.schema, required this.reports});
+  const QueryDoctorReport({
+    required this.schema,
+    required this.reports,
+    this.links = const {},
+  });
 
   final SchemaMap schema;
   final List<QueryReport> reports;
+
+  /// Convention joins to draw in the diagram; see [SchemaMap.toMermaid].
+  final Map<String, String> links;
 
   /// Statements with issues, keyed by the tables they touch. Statements whose
   /// only issue is a temp B-tree, which names no table, are under `null`.
@@ -80,7 +87,7 @@ class QueryDoctorReport {
         ..writeln('## Schema')
         ..writeln()
         ..writeln('```mermaid')
-        ..write(schema.toMermaid())
+        ..write(schema.toMermaid(links: links))
         ..writeln('```')
         ..writeln()
         ..writeln(

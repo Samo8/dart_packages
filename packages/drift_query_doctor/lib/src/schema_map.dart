@@ -246,7 +246,16 @@ class SchemaMap {
   ///
   /// Columns are marked `PK` / `FK`, and the comment names the indexes that
   /// start with the column, so you can see which filters are cheap.
-  String toMermaid() {
+  ///
+  /// [links] connects tables that join by convention instead of a declared
+  /// foreign key, as `{'child.column': 'parent.column'}`. They are drawn
+  /// dashed, so they stay apart from real foreign keys. Without them such a
+  /// schema is a set of unconnected boxes.
+  String toMermaid({Map<String, String> links = const {}}) {
+    final parsed = [
+      for (final MapEntry(key: from, value: to) in links.entries)
+        (_column(from, 'from'), _column(to, 'to')),
+    ];
     final out = StringBuffer('erDiagram\n');
     for (final t in tables) {
       final fkColumns = {for (final f in t.foreignKeys) f.from};
@@ -275,7 +284,26 @@ class SchemaMap {
         );
       }
     }
+    for (final ((fromTable, fromColumn), (toTable, toColumn)) in parsed) {
+      out.writeln(
+        '  ${_id(fromTable)} }o..|| ${_id(toTable)} : '
+        '"$fromColumn -> $toColumn"',
+      );
+    }
     return out.toString();
+  }
+
+  /// Splits `table.column` and checks the table exists.
+  (String, String) _column(String ref, String side) {
+    final dot = ref.lastIndexOf('.');
+    if (dot <= 0 || dot == ref.length - 1) {
+      throw ArgumentError.value(ref, 'links', 'Expected "table.column"');
+    }
+    final table = ref.substring(0, dot);
+    if (!tables.any((t) => t.name == table)) {
+      throw ArgumentError.value(ref, 'links', 'Unknown table "$table" ($side)');
+    }
+    return (table, ref.substring(dot + 1));
   }
 
   /// Mermaid identifiers allow letters, digits, `_` and `-`.

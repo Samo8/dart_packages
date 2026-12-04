@@ -131,6 +131,27 @@ void main() {
       expect(out.toString(), startsWith('# Query doctor report'));
     });
 
+    test('--link draws a convention join; a bad one exits 64', () {
+      final out = StringBuffer();
+      expect(
+        runReport([
+          dir.path,
+          '--link',
+          'statuses.code=items.category',
+        ], stdoutSink: out),
+        0,
+      );
+      expect(out.toString(), contains('statuses }o..|| items'));
+      expect(
+        runReport(
+          [dir.path, '--link', 'nope.x=items.id'],
+          stdoutSink: StringBuffer(),
+          stderrSink: StringBuffer(),
+        ),
+        64,
+      );
+    });
+
     test('bad usage exits 64, missing directory 66', () {
       final err = StringBuffer();
       expect(runReport([], stderrSink: err), 64);
