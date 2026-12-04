@@ -1,0 +1,26 @@
+name: drift_query_doctor
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/drift_query_doctor/**', 'pubspec.yaml', '.github/workflows/drift_query_doctor.yaml']
+  pull_request:
+    paths: ['packages/drift_query_doctor/**', 'pubspec.yaml', '.github/workflows/drift_query_doctor.yaml']
+
+jobs:
+  test:
+    name: test (${{ matrix.deps }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # downgrade: the lowest versions pubspec.yaml allows.
+        deps: [upgrade, downgrade]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub ${{ matrix.deps }}
+      - working-directory: packages/drift_query_doctor
+        run: dart analyze --fatal-infos
+      - working-directory: packages/drift_query_doctor
+        run: dart test

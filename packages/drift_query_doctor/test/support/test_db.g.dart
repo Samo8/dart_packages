@@ -928,20 +928,15 @@ class $$ItemsTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (tagsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Item,
-                      $ItemsTable,
-                      Tag,
-                      $TagsTable
-                    >(
+                    await $_getPrefetchedData<Item, $ItemsTable, Tag>(
                       currentTable: table,
                       referencedTable: $$ItemsTableReferences._tagsRefsTable(
                         db,
                       ),
                       managerFromTypedResult: (p0) =>
                           $$ItemsTableReferences(db, table, p0).tagsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'item_id',
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.itemId == item.id),
                       typedResults: items,
                     ),
                 ];
