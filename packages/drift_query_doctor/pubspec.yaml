@@ -1,6 +1,6 @@
 name: drift_query_doctor
 description: Finds drift queries that scan whole tables or sort without an index, in debug builds and tests.
-version: 0.0.1
+version: 0.1.0
 repository: https://github.com/Samo8/dart_packages/tree/main/packages/drift_query_doctor
 resolution: workspace
 

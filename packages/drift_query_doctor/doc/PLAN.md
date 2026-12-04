@@ -34,7 +34,7 @@ Other forms to parse: `SCAN a USING COVERING INDEX x` (usually fine), `SEARCH a 
 - **Release builds.** Wrapper must be a no-op: guard with `assert(() { ...; return true; }())` or `const bool.fromEnvironment('dart.vm.product')`. Pure Dart, so no `kDebugMode`.
 - **Non-sqlite backends.** drift can run on Postgres; check `executor.dialect == SqlDialect.sqlite` and skip otherwise.
 - **Isolates / web.** With `DriftIsolate` or web workers, the interceptor must sit on the client-side executor; it still works because EXPLAIN goes through the same channel.
-- **Call site.** `StackTrace.current` in the interceptor gives the stack; trim drift's frames to show the app's line.
+- **Call site.** `StackTrace.current` in the interceptor gives the stack; trim drift's frames to show the app's line. Capture it in a non-`async` method: inside an `async` function the VM shows the awaiter chain, which ends in drift and loses the app's frames.
 
 ### Prior art
 [saropa_drift_advisor](https://pub.dev/packages/saropa_drift_advisor) is a debug HTTP server and VS Code extension that can explain a plan on demand. Nothing on pub.dev checks every query automatically or fails a test on a full scan. That is the gap.
@@ -66,10 +66,10 @@ Every output is plain text first, so agents can read it without a UI.
 
 ## Order of work
 1. ~~`PlanAnalyzer` + unit tests from recorded plans.~~ Done: fixtures in `test/fixtures/plans.json`, re-record with `dart run tool/record_plans.dart`.
-2. `QueryDoctor` interceptor + integration tests on an in-memory db.
-3. `expectNoFullScans`.
-4. Example app, README, publish 0.1.0.
-5. Schema map: Mermaid, JSON, markdown report.
+2. ~~`QueryDoctor` interceptor + integration tests on an in-memory db.~~ Done.
+3. ~~`expectNoFullScans`.~~ Done; throws `QueryDoctorFailure`, so no runtime dependency on `package:test`.
+4. ~~Example app, README~~, publish 0.1.0. Docs done and `dart pub publish --dry-run` passes; publishing is manual.
+5. ~~Schema map: Mermaid, JSON, markdown report.~~ Done, shipped in 0.1.0. Index suggestions only for automatic-index plans so far.
 6. Try it in a real app with a customSelect-heavy schema.
 
 ## Sources
