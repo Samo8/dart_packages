@@ -26,9 +26,16 @@ class ReportCommand extends Command<int> {
         'format',
         abbr: 'f',
         help:
-            'Output format. Default: json if --out ends in .json, else '
-            'markdown.',
-        allowed: ['markdown', 'json'],
+            'Output format. Default: json if --out ends in .json, html if '
+            'it ends in .html, else markdown.',
+        allowed: ['markdown', 'json', 'html'],
+        allowedHelp: {
+          'markdown': 'Summary, Mermaid diagram, issues by table, indexes.',
+          'json': 'The same data in a stable shape for tools and agents.',
+          'html':
+              'One self-contained page: an interactive diagram coloured by '
+              'issue, a panel per table, and a Code -> tables view.',
+        },
       )
       ..addOption(
         'baseline',
@@ -114,12 +121,19 @@ class ReportCommand extends Command<int> {
     final outPath = args.option('out');
     final format =
         args.option('format') ??
-        (outPath != null && outPath.endsWith('.json') ? 'json' : 'markdown');
+        switch (outPath) {
+          final p? when p.endsWith('.json') => 'json',
+          final p? when p.endsWith('.html') || p.endsWith('.htm') => 'html',
+          _ => 'markdown',
+        };
     final String text;
     try {
-      text = format == 'json'
-          ? '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n'
-          : report.toMarkdown();
+      text = switch (format) {
+        'json' =>
+          '${const JsonEncoder.withIndent('  ').convert(report.toJson())}\n',
+        'html' => report.toHtml(),
+        _ => report.toMarkdown(),
+      };
     } on ArgumentError catch (e) {
       throw CliError(
         ExitCode.data,

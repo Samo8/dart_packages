@@ -2,7 +2,7 @@
 
 Finds [drift](https://pub.dev/packages/drift) queries that scan whole tables, sort without an index or make sqlite build a throwaway index, before real data makes them slow. It also maps your schema as a diagram.
 
-Use it by hand while you develop, as a gate in CI, or from an AI coding agent. Every output is plain text: Markdown, Mermaid or JSON.
+Use it by hand while you develop, as a gate in CI, or from an AI coding agent. Every output is plain text (Markdown, Mermaid or JSON), plus one optional HTML page with an interactive diagram that opens offline.
 
 | Issue | sqlite plan row | Usual fix |
 |---|---|---|
@@ -30,6 +30,7 @@ An agent reading your Dart code can't see what SQL drift generates or what sqlit
 | Record every issue in a test run | Your tests | `QueryReportCollector` |
 | Merge, gate CI, write a report | Only the recorded files | `drift_query_doctor report` |
 | Draw the schema | Only a `.sqlite` file | `drift_query_doctor schema` |
+| Explore schema and issues in a browser | Recorded files or a `.sqlite` file | `report -f html`, `schema -f html` |
 | Check one statement, try an index | Only a `.sqlite` file | `drift_query_doctor explain` |
 
 Checking queries needs your code to run, because drift builds its SQL at runtime. Everything after that works on files, without building the app.
@@ -112,15 +113,38 @@ dart run drift_query_doctor report build/query_doctor -o QUERY_DOCTOR.md
 
 `QUERY_DOCTOR.md` holds a Mermaid diagram of the schema, the issues grouped by table and suggested `CREATE INDEX` statements. Statements are merged by SQL, so a query that 50 tests run shows up once.
 
+To see which code reads which table, not only the problems, record clean statements too: pass `onQuery` instead of `onIssue`, and `recordAll: true`:
+
+```dart
+final _collector = QueryReportCollector('build/query_doctor', recordAll: true);
+// ...
+QueryDoctorOptions(callSitePackage: 'my_app', onQuery: _collector.add)
+```
+
+### Explore it in a browser
+
+```sh
+dart run drift_query_doctor report build/query_doctor -o query_doctor.html
+open query_doctor.html            # or double-click it; no server needed
+```
+
+One self-contained file: CSS, script and data are inline, with no CDN and no network, so it opens from `file://` and can be attached to a CI run.
+
+- **Schema.** The most-joined table sits in the middle, with the tables that join it around it. Tables without joins are packed in a grid next to them, under "No joins". The same schema always draws the same way. Edges run from the joined column to the parent's column: hover one to see it and highlight both columns. Foreign keys are solid lines, `--link` joins are dashed. Index names are in the tooltips and the side panel.
+- **Issues.** Tables and the columns of suggested indexes are coloured by issue: full scan, temp B-tree sort or automatic index. Click a table to open its columns, indexes and every statement that touched it, with SQL, plan, call site, issue kinds and the suggested `CREATE INDEX`. "Hide test/ call sites" leaves out statements that test code ran directly.
+- **Code → tables.** Dart files that ran queries on the left, tables on the right, each edge coloured clean or by its worst issue. This needs `recordAll: true`, which records clean statements too.
+- **Controls.** Zoom with `+` / `−`, the mouse wheel or a pinch. Fit to screen (also the view on open) or 100%. Drag to pan, drag a table to move it, search to jump to a table, save the view as SVG, and switch light or dark. `#table=steps` in the URL opens that table's panel; `#code` opens the Code → tables view.
+
 ### Look at a database from a device
 
 ```sh
 adb exec-out run-as com.example.app cat databases/app.sqlite > app.sqlite
 dart run drift_query_doctor schema app.sqlite -f markdown -o SCHEMA.md
+dart run drift_query_doctor schema app.sqlite -o schema.html   # interactive diagram
 dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created'
 ```
 
-The Mermaid diagram is drawn by GitHub and by the VS Code Markdown preview. Tables that join by convention, without a foreign key, can be connected with `--link steps.recipe_id=recipes.id`. They are drawn as dashed lines.
+The Mermaid diagram is drawn by GitHub and by the VS Code Markdown preview. It marks `PK` and `FK` columns and leaves index names out, so the boxes stay narrow. The JSON and the HTML page list the indexes. Tables that join by convention, without a foreign key, can be connected with `--link steps.recipe_id=recipes.id`. They are drawn as dashed lines.
 
 ## In CI
 
@@ -177,10 +201,11 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" -f json -
   "summary": {
     "newStatements": 1,
     "knownStatements": 0,
+    "cleanStatements": 4,
     "newIssuesByKind": {"fullScan": 1, "tempBTree": 1, "automaticIndex": 0},
     "tablesWithNewIssues": ["steps"],
     "suggestedIndexes": 1,
-    "tables": 13
+    "tables": 11
   },
   "newIssues": [
     {
@@ -194,6 +219,9 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" -f json -
     }
   ],
   "knownIssues": [],
+  "cleanStatements": [
+    {"sql": "SELECT * FROM \"recipes\" WHERE \"id\" = ?;", "callSite": "...", "tables": ["recipes"]}
+  ],
   "suggestedIndexes": [
     {
       "table": "steps",
@@ -219,7 +247,7 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | Option | Commands | Meaning |
 |---|---|---|
 | `-o, --out FILE` | report, schema | Write to a file instead of stdout |
-| `-f, --format` | all | report: `markdown` or `json` (default: by `--out` extension). schema: `mermaid`, `markdown` or `json`. explain: `text` or `json` |
+| `-f, --format` | all | report: `markdown`, `json` or `html`. schema: `mermaid`, `markdown`, `json` or `html`. Both default by the `--out` extension (`.json`, `.html`, `.md`), else Markdown / Mermaid. explain: `text` or `json` |
 | `--fail` | report, explain | Exit 1 on (new) issues |
 | `-b, --baseline FILE` | report | Accepted issues: listed apart, never fail |
 | `--update-baseline` | report | Accept every current issue into `--baseline` |
@@ -242,13 +270,13 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | Name | What it is |
 |---|---|
 | `withQueryDoctor()` | Extension on drift's `QueryExecutor`: attach the doctor; does nothing in release |
-| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `onIssue` |
+| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `onIssue`, `onQuery` (every statement, clean ones too) |
 | `expectNoFullScans()` | Run a block and throw `QueryDoctorFailure` on issues |
-| `QueryReportCollector` | Records reports from every test isolate (`package:drift_query_doctor/collector.dart`, `dart:io` only) |
+| `QueryReportCollector` | Records reports from every test isolate (`package:drift_query_doctor/collector.dart`, `dart:io` only); `recordAll` keeps clean statements |
 | `QueryReport`, `QueryIssue`, `IssueKind` | One statement's issues, plan and call site |
-| `QueryDoctorReport` | Markdown and JSON report with `baseline` and `links` |
+| `QueryDoctorReport` | Markdown, JSON and HTML (`toHtml()`) report with `baseline` and `links` |
 | `Baseline` | Accepted issues, read from and written to JSON |
-| `SchemaMap` | Schema from a drift database or any sqlite connection; `toMermaid()`, `toJson()` |
+| `SchemaMap` | Schema from a drift database or any sqlite connection; `toMermaid()`, `toJson()`, `toHtml()` |
 | `IndexSuggestion` | Firm (from automatic indexes) and candidate (from `WHERE` / `ORDER BY`) indexes |
 | `PlanAnalyzer` | The pure function from plan rows to issues |
 

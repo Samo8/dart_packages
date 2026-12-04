@@ -37,14 +37,19 @@ class SchemaCommand extends Command<int> {
       ..addOption(
         'format',
         abbr: 'f',
-        allowed: ['mermaid', 'markdown', 'json'],
-        defaultsTo: 'mermaid',
+        allowed: ['mermaid', 'markdown', 'json', 'html'],
+        help:
+            'Default: html if --out ends in .html, json if .json, md if .md, '
+            'else mermaid.',
         allowedHelp: {
           'mermaid': 'An erDiagram, e.g. for a .mmd file.',
           'markdown':
               'The erDiagram in a Markdown page, drawn by GitHub and '
               'IDE previews.',
           'json': 'Tables, columns, indexes and foreign keys.',
+          'html':
+              'One self-contained page with an interactive diagram: zoom, '
+              'pan, search, drag tables, save as SVG. No network needed.',
         },
       )
       ..addOption(
@@ -80,7 +85,20 @@ class SchemaCommand extends Command<int> {
       final schema = await _readSchema(db);
       final String text;
       try {
-        text = switch (argResults!.option('format')) {
+        final outPath = argResults!.option('out');
+        final format =
+            argResults!.option('format') ??
+            switch (outPath) {
+              final p? when p.endsWith('.html') || p.endsWith('.htm') => 'html',
+              final p? when p.endsWith('.json') => 'json',
+              final p? when p.endsWith('.md') => 'markdown',
+              _ => 'mermaid',
+            };
+        text = switch (format) {
+          'html' => schema.toHtml(
+            links: links,
+            title: 'Schema of ${File(path).uri.pathSegments.last}',
+          ),
           'json' => '${_json.convert(schema.toJson())}\n',
           'markdown' =>
             '# Schema of ${File(path).uri.pathSegments.last}\n\n'

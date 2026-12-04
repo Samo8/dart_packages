@@ -57,6 +57,18 @@ void main() {
       expect(r.err, contains('1 new statement with issues.'));
     });
 
+    test('-f html, or --out *.html, writes the report page', () async {
+      final r = await cli(['report', reports, '-f', 'html']);
+      expect(r.code, 0);
+      expect(r.out, startsWith('<!DOCTYPE html>'));
+      expect(r.out, contains('"mode":"report"'));
+      expect(r.out, isNot(matches(RegExp('https?://'))));
+
+      final out = '${tmp.path}/report.html';
+      expect((await cli(['report', reports, '-o', out])).code, 0);
+      expect(File(out).readAsStringSync(), contains('Code &rarr; tables'));
+    });
+
     test('--format json is versioned and has a summary', () async {
       final r = await cli(['report', reports, '--format', 'json']);
       final json = jsonDecode(r.out) as Map<String, Object?>;
@@ -221,6 +233,18 @@ void main() {
       final json = await cli(['schema', dbFile, '-f', 'json']);
       final tables = (jsonDecode(json.out) as Map)['tables'] as List;
       expect(tables.map((t) => (t as Map)['name']), ['steps', 'recipes']);
+    });
+
+    test('schema -f html, or --out *.html, writes one offline page', () async {
+      final r = await cli(['schema', dbFile, '-f', 'html']);
+      expect(r.code, 0);
+      expect(r.out, startsWith('<!DOCTYPE html>'));
+      expect(r.out, contains('<title>Schema of app.db</title>'));
+      expect(r.out, isNot(matches(RegExp('https?://'))));
+
+      final out = '${tmp.path}/schema.html';
+      expect((await cli(['schema', dbFile, '-o', out])).code, 0);
+      expect(File(out).readAsStringSync(), startsWith('<!DOCTYPE html>'));
     });
 
     test('explain: an indexed lookup is OK', () async {

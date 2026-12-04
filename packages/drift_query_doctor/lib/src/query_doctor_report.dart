@@ -1,4 +1,5 @@
 import 'baseline.dart';
+import 'html/html_diagram.dart';
 import 'index_suggestion.dart';
 import 'plan_analyzer.dart';
 import 'query_doctor.dart';
@@ -84,6 +85,16 @@ class QueryDoctorReport {
   /// `ORDER BY`. Columns that an existing index already starts with are left
   /// out.
   List<IndexSuggestion> get suggestedIndexes {
+    final all = {for (final r in newReports) ...suggestionsFor(r)}.toList();
+    return [
+      ...all.where((s) => !s.candidate),
+      ...all.where((s) => s.candidate),
+    ];
+  }
+
+  /// Suggestions for one statement, leaving out ones an existing index
+  /// already covers.
+  List<IndexSuggestion> suggestionsFor(QueryReport report) {
     final existing = {
       for (final t in schema.tables)
         for (final i in t.indexes) '${t.name}(${i.columns.join(',')}',
@@ -93,12 +104,9 @@ class QueryDoctorReport {
       return existing.any((e) => e == prefix || e.startsWith('$prefix,'));
     }
 
-    final all = {
-      for (final r in newReports) ...IndexSuggestion.forReport(r),
-    }.where((s) => !covered(s)).toList();
     return [
-      ...all.where((s) => !s.candidate),
-      ...all.where((s) => s.candidate),
+      for (final s in IndexSuggestion.forReport(report))
+        if (!covered(s)) s,
     ];
   }
 
@@ -134,6 +142,13 @@ class QueryDoctorReport {
     'suggestedIndexes': [for (final s in suggestedIndexes) s.toJson()],
     'schema': schema.toJson(),
   };
+
+  /// One self-contained HTML page: the schema diagram with tables and
+  /// columns coloured by issue, a side panel per table with its statements,
+  /// plans, call sites and suggested indexes, and a "Code → tables" view.
+  /// It opens from `file://` with no network.
+  String toHtml({String? title}) =>
+      renderHtml(schema: schema, links: links, report: this, title: title);
 
   /// A Markdown page: summary, schema diagram, new issues by table,
   /// suggested indexes and, with a [baseline], the known issues.

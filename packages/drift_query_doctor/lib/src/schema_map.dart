@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 
+import 'html/html_diagram.dart';
+
 /// A column read from `PRAGMA table_info`.
 class SchemaColumn {
   /// A column as `PRAGMA table_info` describes it.
@@ -282,6 +284,12 @@ class SchemaMap {
   Map<String, Object?> toJson() => {
     'tables': [for (final t in tables) t.toJson()],
   };
+
+  /// One self-contained HTML page with an interactive diagram: zoom, pan,
+  /// search, drag tables and save as SVG. It opens from `file://` with no
+  /// network. [links] are drawn as in [toMermaid].
+  String toHtml({Map<String, String> links = const {}, String? title}) =>
+      renderHtml(schema: this, links: links, title: title);
 
   /// A Mermaid `erDiagram` that GitHub and most IDEs draw as a diagram.
   ///
