@@ -235,8 +235,8 @@ void main() {
       dbFile = '${tmp.path}/app.db';
       sqlite3.open(dbFile)
         ..execute('''
-          CREATE TABLE recipes (id INTEGER PRIMARY KEY, status TEXT);
-          CREATE INDEX recipes_status ON recipes (status);
+          CREATE TABLE recipes (id INTEGER PRIMARY KEY, cuisine TEXT);
+          CREATE INDEX recipes_cuisine ON recipes (cuisine);
           CREATE TABLE steps (id INTEGER PRIMARY KEY, recipe_id INTEGER,
             created INTEGER);
         ''')
@@ -252,7 +252,7 @@ void main() {
       ]);
       expect(mermaid.code, 0);
       expect(mermaid.out, startsWith('erDiagram\n'));
-      expect(mermaid.out, contains('    TEXT status\n'));
+      expect(mermaid.out, contains('    TEXT cuisine\n'));
       expect(mermaid.out, contains('steps }o..|| recipes'));
 
       final md = await cli(['schema', dbFile, '-f', 'markdown']);
@@ -260,7 +260,7 @@ void main() {
 
       final json = await cli(['schema', dbFile, '-f', 'json']);
       final tables = (jsonDecode(json.out) as Map)['tables'] as List;
-      expect(tables.map((t) => (t as Map)['name']), ['steps', 'recipes']);
+      expect(tables.map((t) => (t as Map)['name']), ['recipes', 'steps']);
     });
 
     test('schema -f html, or --out *.html, writes one offline page', () async {
@@ -359,14 +359,14 @@ void main() {
       final r = await cli([
         'explain',
         dbFile,
-        'SELECT * FROM recipes WHERE status = ?',
+        'SELECT * FROM recipes WHERE cuisine = ?',
         '--fail',
       ]);
       expect(r.code, 0);
       expect(r.out, contains('OK: no issues.'));
       expect(
         r.out,
-        contains('SEARCH recipes USING COVERING INDEX recipes_status'),
+        contains('SEARCH recipes USING COVERING INDEX recipes_cuisine'),
       );
     });
 

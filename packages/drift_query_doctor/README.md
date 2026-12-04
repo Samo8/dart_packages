@@ -142,7 +142,7 @@ One self-contained file: CSS, script and data are inline, with no CDN and no net
 adb exec-out run-as com.example.app cat databases/app.sqlite > app.sqlite
 dart run drift_query_doctor schema app.sqlite -f markdown -o SCHEMA.md
 dart run drift_query_doctor schema app.sqlite -o schema.html   # interactive diagram
-dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY created'
+dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ? ORDER BY position'
 # Try an index without touching the file: the plan before and after.
 dart run drift_query_doctor explain app.sqlite 'SELECT * FROM steps WHERE recipe_id = ?' \
   --with-index 'CREATE INDEX steps_recipe_id ON steps (recipe_id)' --fail
@@ -212,12 +212,12 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" \
     "tablesWithNewIssues": ["steps"],
     "suggestedIndexes": 1,
     "tables": 11,
-    "tablesNotChecked": ["feature_flags", "sync_state"],
-    "tablesOnlyWritten": ["sync_state"]
+    "tablesNotChecked": ["cookbooks", "preferences"],
+    "tablesOnlyWritten": ["preferences"]
   },
   "newIssues": [
     {
-      "sql": "SELECT * FROM \"steps\" WHERE \"recipe_id\" = ? ORDER BY \"created_at\";",
+      "sql": "SELECT * FROM \"steps\" WHERE \"recipe_id\" = ? ORDER BY \"position\";",
       "callSite": "StepsDao.forRecipe (package:my_app/steps_dao.dart 31:5)",
       "issues": [
         {"kind": "fullScan", "table": "steps", "detail": "SCAN steps"},
@@ -233,9 +233,9 @@ dart run drift_query_doctor explain app.sqlite "<sql from the report>" \
   "suggestedIndexes": [
     {
       "table": "steps",
-      "columns": ["recipe_id", "created_at"],
+      "columns": ["recipe_id", "position"],
       "candidate": true,
-      "sql": "CREATE INDEX steps_recipe_id_created_at ON steps (recipe_id, created_at);"
+      "sql": "CREATE INDEX steps_recipe_id_position ON steps (recipe_id, position);"
     }
   ],
   "schema": {"tables": ["..."]}

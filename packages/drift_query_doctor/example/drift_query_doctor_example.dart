@@ -21,11 +21,11 @@ class AppDb extends GeneratedDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await customStatement(
-        'CREATE TABLE recipes (id INTEGER PRIMARY KEY, status TEXT, '
-        'opened_at INTEGER)',
+        'CREATE TABLE recipes (id INTEGER PRIMARY KEY, cuisine TEXT, '
+        'created_at INTEGER)',
       );
       await customStatement(
-        'CREATE INDEX recipes_status ON recipes (status)',
+        'CREATE INDEX recipes_cuisine ON recipes (cuisine)',
       );
       await customStatement(
         'CREATE TABLE reviews (id INTEGER PRIMARY KEY, '
@@ -40,24 +40,22 @@ Future<void> main() async {
   // In an app: AppDb(NativeDatabase.createInBackground(file).withQueryDoctor())
   final db = AppDb(NativeDatabase.memory().interceptWith(doctor));
 
-  // Uses recipes_status: no issue.
+  // Uses recipes_cuisine: no issue.
   await db
       .customSelect(
-        'SELECT * FROM recipes WHERE status = ?',
+        'SELECT * FROM recipes WHERE cuisine = ?',
         variables: [Variable.withString('open')],
       )
       .get();
 
-  // Full scan plus a temp B-tree: opened_at has no index.
-  await db
-      .customSelect('SELECT * FROM recipes ORDER BY opened_at DESC')
-      .get();
+  // Full scan plus a temp B-tree: created_at has no index.
+  await db.customSelect('SELECT * FROM recipes ORDER BY created_at DESC').get();
 
   // reviews.recipe_id has no index, so the join scans reviews.
   await db
       .customSelect(
-        'SELECT i.id, n.body FROM recipes i JOIN reviews n ON n.recipe_id = i.id '
-        'WHERE i.status = ?',
+        'SELECT r.id, v.body FROM recipes r JOIN reviews v ON v.recipe_id = r.id '
+        'WHERE r.cuisine = ?',
         variables: [Variable.withString('open')],
       )
       .get();

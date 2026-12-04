@@ -23,14 +23,14 @@ final hubSchema = SchemaMap([
     [
       _col('id', 'INTEGER', pk: 1),
       _col('based_on_id', 'INTEGER'),
-      _col('status', 'TEXT'),
+      _col('cuisine', 'TEXT'),
       _col('created_at', 'INTEGER'),
       _col('title', 'TEXT'),
     ],
     indexes: const [
       SchemaIndex(
-        name: 'recipes_status',
-        columns: ['status'],
+        name: 'recipes_cuisine',
+        columns: ['cuisine'],
         unique: false,
         origin: 'c',
       ),
@@ -56,12 +56,12 @@ final hubSchema = SchemaMap([
       _col('path', 'TEXT'),
     ]),
   for (final lone in [
-    'settings',
-    'users',
-    'devices',
-    'audit_log',
-    'feature_flags',
-    'sync_state',
+    'units',
+    'pantry',
+    'timers',
+    'shopping_list',
+    'cookbooks',
+    'preferences',
   ])
     _table(lone, [_col('id', 'INTEGER', pk: 1), _col('value', 'TEXT')]),
 ]);

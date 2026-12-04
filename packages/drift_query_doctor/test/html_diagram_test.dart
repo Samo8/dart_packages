@@ -104,10 +104,10 @@ void main() {
         }
         final recipes = tables.firstWhere((t) => t['name'] == 'recipes');
         final status = (recipes['rows'] as List).cast<Map>().firstWhere(
-          (r) => r['name'] == 'status',
+          (r) => r['name'] == 'cuisine',
         );
         expect(status['badges'], ['IDX']);
-        expect(status['indexes'], ['recipes_status']);
+        expect(status['indexes'], ['recipes_cuisine']);
         expect(data(html)['joins'], hasLength(5));
       });
     });
@@ -215,10 +215,10 @@ void main() {
       schema: hubSchema,
       reports: const [
         QueryReport(
-          sql: 'INSERT INTO "settings" ("value") VALUES (?)',
+          sql: 'INSERT INTO "units" ("value") VALUES (?)',
           plan: [],
           issues: [],
-          tables: ['settings'],
+          tables: ['units'],
         ),
       ],
     ).toHtml();

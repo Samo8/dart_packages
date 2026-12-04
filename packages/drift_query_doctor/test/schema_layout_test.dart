@@ -30,12 +30,12 @@ void main() {
     final hub = cards['recipes']!;
     final main = layout.mainGroup!;
     expect(layout.unjoined, [
-      'audit_log',
-      'devices',
-      'feature_flags',
-      'settings',
-      'sync_state',
-      'users',
+      'cookbooks',
+      'pantry',
+      'preferences',
+      'shopping_list',
+      'timers',
+      'units',
     ]);
     // Neighbours on at least two sides.
     final sides = {
@@ -98,8 +98,8 @@ void main() {
     expect(rows['id']!.badges, ['PK']);
     expect(rows['id']!.type, 'int');
     expect(rows['based_on_id']!.badges, ['FK']);
-    expect(rows['status']!.badges, ['IDX']);
-    expect(rows['status']!.indexes, ['recipes_status']);
+    expect(rows['cuisine']!.badges, ['IDX']);
+    expect(rows['cuisine']!.indexes, ['recipes_cuisine']);
     expect(SchemaLayout.shortType('VARCHAR(20)'), 'varchar');
     expect(SchemaLayout.shortType(''), 'any');
   });
