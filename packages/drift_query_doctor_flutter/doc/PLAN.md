@@ -70,7 +70,7 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 2. ~~Scaffold the package, add it to the workspace, fix the core CI → `flutter pub get` at the root, then the core `dart test` and an empty `flutter test` pass.~~ Done; `publish_to: none` until step 11.
 3. ~~`InspectorStore` (caps, ordering, merge of the report into its entry, app/test re-report, `clear`) → unit tests.~~ Done in `lib/src/store.dart`.
 4. ~~`_RunRecorder` + `withQueryDoctorInspector()` → integration test on `NativeDatabase.memory()`: counts and timings recorded, `EXPLAIN` not counted, report attached, user callbacks still called, release path returns `this`.~~ Done: `RunRecorder` in `lib/src/recorder.dart`, `QueryDoctorInspector.attach` in `lib/src/inspector.dart`. The recorder's frames are skipped, so call sites stay on app code.
-5. Schema read through the executor → test: tables, indexes and FKs match `SchemaMap.read(db)`, and no extra statements are recorded.
+5. ~~Schema read through the executor → test: tables, indexes and FKs match `SchemaMap.read(db)`, and no extra statements are recorded.~~ Done: `QueryDoctorInspector.readSchema`.
 6. Floating button + panel (`builder`) → widget tests: the badge count updates, tapping opens the panel, back closes it, the release path returns `child`.
 7. Statements screen (sort, filters, search, Runs tab) → widget tests with a seeded store.
 8. Statement detail (plan tree, suggestions, copy) → widget tests, with a mocked `Clipboard` channel.
