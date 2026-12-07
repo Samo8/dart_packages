@@ -15,4 +15,5 @@ First release.
 - The source filter defaults to app code, like the CLI's app-first counting.
 - Accept a statement's issues: hidden from "Issues only" and the badge, and known in reports. Export them as a baseline file that the CLI's `--baseline` reads, and load one with `loadBaseline` or `baseline =`.
 - `onShare` may take `{Rect? origin}`, the share button's rectangle, for `sharePositionOrigin` on iPad. Two-argument functions still work.
-- Needs `drift_query_doctor` 0.0.2 or later (on pub.dev). Works from pub, git or a path without `dependency_overrides`.
+- `watch()` queries: a "stream" chip, re-runs after table changes counted apart from the first fetch, and "Stream query (drift re-runs it after table changes)" instead of an empty call site, in the list, the detail and Markdown. Add `.traced()` to see the line that created the stream.
+- Needs `drift_query_doctor` 0.0.3 or later (on pub.dev). Works from pub, git or a path without `dependency_overrides`.

@@ -310,19 +310,23 @@ class _StatementTile extends StatelessWidget {
         open ? Icons.warning_amber_rounded : Icons.check_circle_outline,
         color: open ? theme.colorScheme.error : null,
       ),
-      // The code that ran it leads; the SQL follows.
-      title: site == null
-          ? sql
-          : Text(
-              site.member,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+      // The code that ran it leads; the SQL follows. A stream query
+      // without one says so.
+      title: switch (site) {
+        final site? => Text(
+          site.member,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        null when entry.isStream => const Text(QueryReport.streamLabel),
+        null => sql,
+      },
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (site != null) ...[Text(site.file), sql],
+          if (site == null && entry.isStream) sql,
           const SizedBox(height: 4),
           Wrap(
             spacing: 6,
@@ -331,11 +335,14 @@ class _StatementTile extends StatelessWidget {
             children: [
               for (final k in kinds) Tag(kindLabel(k), error: !accepted),
               if (accepted) const Tag('accepted'),
+              if (entry.isStream) const Tag('stream'),
               if (entry.isTest) const Tag('test'),
               if (tables.isNotEmpty) Text(tables.join(', ')),
               if (entry.runs > 0)
                 Text(
-                  '${entry.runs}× · ${typicalLabel(entry)}'
+                  '${entry.runs}×'
+                  '${entry.reruns > 0 ? ' (${entry.reruns} re-run${entry.reruns == 1 ? '' : 's'})' : ''}'
+                  ' · ${typicalLabel(entry)}'
                   '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
                 ),
             ],
@@ -366,7 +373,9 @@ class _RunsTab extends StatelessWidget {
         return ListTile(
           dense: true,
           onTap: () => onOpen(run.sql),
-          leading: Text(run.kind.name.toUpperCase()),
+          leading: Text(
+            run.fromStream ? 'STREAM' : run.kind.name.toUpperCase(),
+          ),
           title: Text(
             oneLine(run.sql),
             maxLines: 1,

@@ -73,7 +73,14 @@ String statementMarkdown(
   if (report?.callSite case final site?) {
     out
       ..writeln()
-      ..writeln('At `$site`${report!.isTestCallSite ? ' (test code)' : ''}');
+      ..writeln(
+        'At `$site`${report!.isStream ? ' (stream)' : ''}'
+        '${report.isTestCallSite ? ' (test code)' : ''}',
+      );
+  } else if (entry.isStream) {
+    out
+      ..writeln()
+      ..writeln('${QueryReport.streamLabel}.');
   }
   out
     ..writeln()
@@ -114,6 +121,7 @@ String statementMarkdown(
       ..writeln()
       ..writeln(
         '${entry.runs} run${entry.runs == 1 ? '' : 's'}'
+        '${entry.reruns > 0 ? ' (${entry.reruns} re-runs after table changes)' : ''}'
         '${typical == null ? '' : ', typical ${formatMs(typical)}'}'
         ', first ${formatMs(entry.firstTime ?? Duration.zero)} '
         '(includes plan check)'

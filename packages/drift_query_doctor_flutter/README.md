@@ -21,7 +21,7 @@ dependencies:
       path: packages/drift_query_doctor_flutter
 ```
 
-A `path:` to a local checkout works the same way. Either way it uses `drift_query_doctor` 0.0.2 or later from pub.dev, and no `dependency_overrides` are needed. If your app also lists `drift_query_doctor` itself, e.g. in `dev_dependencies` for `expectNoFullScans`, use `^0.0.2`: `^0.0.1` means `>=0.0.1 <0.0.2` and conflicts.
+A `path:` to a local checkout works the same way. Either way it uses `drift_query_doctor` 0.0.3 or later from pub.dev, and no `dependency_overrides` are needed. If your app also lists `drift_query_doctor` itself, e.g. in `dev_dependencies` for `expectNoFullScans`, use `^0.0.3`: `^0.0.2` means `>=0.0.2 <0.0.3` and conflicts.
 
 ## Setup
 
@@ -71,13 +71,24 @@ Navigator.of(context).push(
 
 ## What you see
 
-- **Statements**: each distinct statement once. A row leads with the code that ran it, e.g. `RecipesDao.byTitle` in `recipes_dao.dart:12`, then the first line of SQL, issue kinds, tables, the run count and the typical time (`typ 3 ms`, the median of runs after the first). Rows without a call site lead with the SQL.
+- **Statements**: each distinct statement once. A row leads with the code that ran it, e.g. `RecipesDao.byTitle` in `recipes_dao.dart:12`, then the first line of SQL, issue kinds, tables, the run count and the typical time (`typ 3 ms`, the median of runs after the first). Rows without a call site lead with the SQL. `watch()` queries get a **stream** chip and count re-runs apart: `3× (2 re-runs)` is one first fetch and two runs after table changes.
   - Sort by **Impact** (the default: open issues first, then runs × typical time), **Newest** or **Most runs**.
   - Filter by issue kind, table, or app vs. test code, and search SQL, tables and call sites. App code is shown by default, like the CLI, which counts test call sites apart; "App and test" is one tap away. "Issues only" is on by default; turn it off to see clean and accepted statements and `INSERT`s too.
-- **Runs**: the last 500 runs, newest first, with time, row count, duration and errors.
+- **Runs**: the last 500 runs, newest first, with time, row count, duration and errors. Runs from drift's stream store are marked `STREAM`.
 - **Tables**: every table in the schema, with how many statements have issues on it, and which ones no statement read ("not checked") or only wrote to ("only written").
 - **Statement detail**: the SQL, the plan tree with the problem rows marked, the call site, what each issue means, suggested indexes, and timings: typical, first run and max. The first run also pays for the doctor's `EXPLAIN QUERY PLAN`, so it is labelled "includes plan check". Copy any of them, or accept the statement's issues.
 - **Table detail**: columns (primary key, boolean, foreign keys), indexes, tables that reference it, the statements that use it, and its suggested indexes.
+
+## Stream queries
+
+drift runs `watch()` queries from its stream store, when listened to and again after table changes, so no app code is on the stack. Such rows read "Stream query (drift re-runs it after table changes)". To see the line that created the stream, add `.traced()` (exported by this package):
+
+```dart
+Stream<List<Recipe>> watchQuick() =>
+    (select(recipes)..where((r) => r.minutes.isSmallerThanValue(20))).watch().traced();
+```
+
+`traced()` returns the stream unchanged when no doctor is attached, as in release builds.
 
 ## Accept known issues
 

@@ -17,7 +17,7 @@ environment:
 
 dependencies:
   drift: ^2.34.0
-  drift_query_doctor: ^0.0.2
+  drift_query_doctor: ^0.0.3
   flutter:
     sdk: flutter
   sqlite3: ^3.3.0

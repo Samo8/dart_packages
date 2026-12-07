@@ -102,3 +102,8 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 5. ~~Source filter defaults to app code.~~ Done.
 6. ~~`onShare` may take `{Rect? origin}`; two-argument functions still work, since a function with an extra optional named parameter is a subtype.~~ Done.
 
+## After a third trial
+
+1. ~~Stream queries: the doctor marks a statement as a stream when drift's stream store frame comes before any app frame (async stack chains add app frames after it, which point at whatever changed the table). `stream.traced()` keeps the creating stack in a zone value, so later runs get that call site; it is a no-op when no doctor exists.~~ Done.
+2. ~~Without `traced()`, rows read "Stream query (drift re-runs it after table changes)" in the list, detail, Markdown, JSON (`callSiteKind: "stream"`) and HTML.~~ Done.
+3. ~~List: a stream chip and re-runs counted apart from first runs; the Runs tab marks stream runs.~~ Done.

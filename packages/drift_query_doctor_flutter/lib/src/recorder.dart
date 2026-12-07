@@ -19,6 +19,14 @@ class RunRecorder extends QueryInterceptor {
 
   static final _explain = RegExp(r'^\s*EXPLAIN\b', caseSensitive: false);
 
+  /// Whether drift's stream store is running the current statement: a
+  /// `watch()` query, fetched when listened to and after table changes.
+  static bool _fromStreamStore() =>
+      StackTrace.current.toString().contains(_streamStore);
+
+  static const _streamStore =
+      'package:drift/src/runtime/executor/stream_queries.dart';
+
   Future<T> _time<T>(
     String sql,
     RunKind kind,
@@ -26,14 +34,30 @@ class RunRecorder extends QueryInterceptor {
     int? Function(T result)? rows,
   }) async {
     if (_explain.hasMatch(sql)) return run();
+    // Taken before the first await, while the caller is still on the stack.
+    final fromStream = kind == RunKind.select && _fromStreamStore();
     final startedAt = _now();
     final watch = Stopwatch()..start();
     try {
       final result = await run();
-      _add(sql, kind, startedAt, watch.elapsed, rows: rows?.call(result));
+      _add(
+        sql,
+        kind,
+        startedAt,
+        watch.elapsed,
+        rows: rows?.call(result),
+        fromStream: fromStream,
+      );
       return result;
     } on Object catch (e) {
-      _add(sql, kind, startedAt, watch.elapsed, error: describeError(e));
+      _add(
+        sql,
+        kind,
+        startedAt,
+        watch.elapsed,
+        error: describeError(e),
+        fromStream: fromStream,
+      );
       rethrow;
     }
   }
@@ -45,6 +69,7 @@ class RunRecorder extends QueryInterceptor {
     Duration duration, {
     int? rows,
     String? error,
+    bool fromStream = false,
   }) {
     store.addRun(
       QueryRun(
@@ -54,6 +79,7 @@ class RunRecorder extends QueryInterceptor {
         duration: duration,
         rows: rows,
         error: error,
+        fromStream: fromStream,
       ),
     );
   }

@@ -34,6 +34,7 @@ class QueryRun {
     required this.duration,
     this.rows,
     this.error,
+    this.fromStream = false,
   });
 
   /// The statement as drift sent it, with `?` placeholders.
@@ -56,6 +57,10 @@ class QueryRun {
   /// result code and the first line of its message, with quoted text
   /// replaced by `'…'`. Never the statement's argument values.
   final String? error;
+
+  /// Whether drift's stream store ran it, for a `watch()` stream: when the
+  /// stream was listened to, or again after a table changed.
+  final bool fromStream;
 }
 
 /// Everything known about one distinct statement.
@@ -72,6 +77,8 @@ class StatementEntry {
     this.firstTime,
     this.laterTimes = const [],
     this.maxIsFirst = false,
+    this.streamRuns = 0,
+    this.reruns = 0,
   });
 
   /// How many later run times [laterTimes] keeps.
@@ -107,6 +114,17 @@ class StatementEntry {
 
   /// Whether [maxTime] is the first run's, which includes the plan check.
   final bool maxIsFirst;
+
+  /// How many runs drift's stream store made, for `watch()` streams.
+  final int streamRuns;
+
+  /// How many of [streamRuns] came after the statement's first run: drift
+  /// running it again after table changes (or for another listener).
+  final int reruns;
+
+  /// Whether it is a stream query: the doctor says so, or drift's stream
+  /// store ran it.
+  bool get isStream => (report?.isStream ?? false) || streamRuns > 0;
 
   /// The median time of the runs after the first: what a run typically
   /// costs. Null until the statement ran twice.
@@ -161,6 +179,8 @@ class StatementEntry {
       firstTime: first ? run.duration : firstTime,
       laterTimes: later,
       maxIsFirst: newMax ? first : maxIsFirst,
+      streamRuns: streamRuns + (run.fromStream ? 1 : 0),
+      reruns: reruns + (run.fromStream && !first ? 1 : 0),
     );
   }
 
@@ -176,6 +196,8 @@ class StatementEntry {
         firstTime: firstTime,
         laterTimes: laterTimes,
         maxIsFirst: maxIsFirst,
+        streamRuns: streamRuns,
+        reruns: reruns,
       );
 }
 

@@ -136,7 +136,18 @@ class _StatementScreenState extends State<StatementScreen> {
               Section(
                 title: 'Call site',
                 copy: site,
-                child: SelectableText(site, style: monospace),
+                child: SelectableText(
+                  report.isStream ? '$site (stream)' : site,
+                  style: monospace,
+                ),
+              )
+            else if (entry?.isStream ?? false)
+              const Section(
+                title: 'Call site',
+                child: Text(
+                  '${QueryReport.streamLabel}. Add .traced() to the watch() '
+                  'call to see the line that created it.',
+                ),
               ),
             if (report.tables.isNotEmpty)
               Section(
@@ -299,6 +310,11 @@ class _Timings extends StatelessWidget {
           '${entry.runs} run${entry.runs == 1 ? '' : 's'}'
           '${entry.errors > 0 ? ', ${entry.errors} failed' : ''}',
         ),
+        if (entry.isStream)
+          Text(
+            'Re-runs after table changes: ${entry.reruns} '
+            '(first fetch not counted)',
+          ),
         if (typical != null)
           Text('Typical (median after the first): ${formatMs(typical)}'),
         if (first != null) Text('First run: ${formatMs(first)} ($check)'),
