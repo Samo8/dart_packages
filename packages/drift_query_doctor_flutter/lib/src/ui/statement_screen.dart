@@ -1,12 +1,18 @@
+import 'dart:async';
+
+import 'package:drift_query_doctor/drift_query_doctor.dart';
 // material_ui replaces this from Flutter 3.47, but needs Dart 3.13; this
 // package supports Flutter 3.35 and later.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../inspector.dart';
+import 'format.dart';
+import 'widgets.dart';
 
-/// One statement: its SQL, plan, call site, issues and suggested indexes.
-class StatementScreen extends StatelessWidget {
+/// One statement: its SQL, plan, call site, issues, suggested indexes and
+/// timings.
+class StatementScreen extends StatefulWidget {
   /// The detail of [sql] in [inspector].
   const StatementScreen({
     super.key,
@@ -21,8 +27,221 @@ class StatementScreen extends StatelessWidget {
   final String sql;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Statement')),
-    body: SelectableText(sql),
-  );
+  State<StatementScreen> createState() => _StatementScreenState();
+}
+
+class _StatementScreenState extends State<StatementScreen> {
+  StreamSubscription<void>? _changes;
+  SchemaMap _schema = const SchemaMap([]);
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.inspector.store.changes.listen((_) {
+      if (mounted) setState(() {});
+    });
+    // Suggestions are better with the schema: existing indexes and boolean
+    // columns. Without it they still show.
+    widget.inspector.readSchema().then((schema) {
+      if (mounted) setState(() => _schema = schema);
+    }, onError: (Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.inspector.store[widget.sql];
+    final report = entry?.report;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Statement')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          if (report != null && report.issues.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  for (final k in {for (final i in report.issues) i.kind})
+                    Tag(kindLabel(k), error: true),
+                  if (report.isTestCallSite) const Tag('test'),
+                ],
+              ),
+            ),
+          Section(title: 'SQL', copy: widget.sql, child: CodeBlock(widget.sql)),
+          if (report == null)
+            Section(
+              title: 'Plan',
+              child: Text(
+                entry == null
+                    ? 'This statement was cleared.'
+                    : 'Not checked. The doctor explains SELECT, UPDATE and '
+                          'DELETE statements, and records INSERTs with their '
+                          'table.',
+              ),
+            )
+          else ...[
+            if (report.isChecked)
+              Section(
+                title: 'Plan',
+                copy: report.planText,
+                child: _PlanTree(report),
+              ),
+            if (report.callSite case final site?)
+              Section(
+                title: 'Call site',
+                copy: site,
+                child: SelectableText(site, style: monospace),
+              ),
+            if (report.tables.isNotEmpty)
+              Section(
+                title: report.isWrite ? 'Tables written' : 'Tables read',
+                child: Text(report.tables.join(', ')),
+              ),
+            if (report.issues.isNotEmpty)
+              Section(
+                title: 'Issues',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final i in report.issues) _IssueRow(report, i),
+                  ],
+                ),
+              ),
+            ..._suggestions(report),
+          ],
+          if (entry != null && entry.runs > 0)
+            Section(
+              title: 'Runs',
+              child: Text(
+                '${entry.runs} runs · average ${formatMs(entry.averageTime)}'
+                ' · max ${formatMs(entry.maxTime)}'
+                ' · total ${formatMs(entry.totalTime)}'
+                '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _suggestions(QueryReport report) {
+    if (report.issues.isEmpty) return const [];
+    final suggestions = widget.inspector
+        .report(schema: _schema, includeTests: true)
+        .suggestionsFor(report);
+    if (suggestions.isEmpty) return const [];
+    return [
+      Section(
+        title: 'Suggested indexes',
+        copy: suggestions.map((s) => s.sql).join('\n'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (final s in suggestions) _SuggestionRow(s)],
+        ),
+      ),
+    ];
+  }
+}
+
+class _PlanTree extends StatelessWidget {
+  const _PlanTree(this.report);
+
+  final QueryReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bad = {for (final i in report.issues) i.detail};
+    final depth = <int, int>{0: -1};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final r in report.plan)
+          Padding(
+            padding: EdgeInsets.only(
+              left: 16.0 * (depth[r.id] = (depth[r.parent] ?? -1) + 1),
+              bottom: 2,
+            ),
+            child: Text(
+              r.detail,
+              style: monospace.copyWith(
+                color: bad.contains(r.detail) ? scheme.error : null,
+                fontWeight: bad.contains(r.detail) ? FontWeight.bold : null,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _IssueRow extends StatelessWidget {
+  const _IssueRow(this.report, this.issue);
+
+  final QueryReport report;
+  final QueryIssue issue;
+
+  @override
+  Widget build(BuildContext context) {
+    final table = report.tableOf(issue);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${kindLabel(issue.kind)}${table == null ? '' : ' on $table'}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Text(kindHelp(issue.kind)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow(this.suggestion);
+
+  final IndexSuggestion suggestion;
+
+  @override
+  Widget build(BuildContext context) {
+    final low = suggestion.lowValue;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CodeBlock(suggestion.sql),
+                if (low != null)
+                  Text('Low value: $low.')
+                else if (suggestion.candidate)
+                  const Text(
+                    'Candidate from WHERE / ORDER BY: check how selective '
+                    'the columns are first.',
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copy ${suggestion.name}',
+            icon: const Icon(Icons.copy, size: 18),
+            onPressed: () => copyText(context, suggestion.sql, 'index'),
+          ),
+        ],
+      ),
+    );
+  }
 }

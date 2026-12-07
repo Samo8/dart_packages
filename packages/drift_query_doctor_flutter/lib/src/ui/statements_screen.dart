@@ -11,6 +11,7 @@ import '../store.dart';
 import 'filter.dart';
 import 'format.dart';
 import 'statement_screen.dart';
+import 'widgets.dart';
 
 /// The inspector's home: statements as they run, and a log of runs.
 class StatementsScreen extends StatefulWidget {
@@ -247,49 +248,21 @@ class _StatementTile extends StatelessWidget {
         oneLine(entry.sql),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+        style: monospace,
       ),
       subtitle: Wrap(
         spacing: 6,
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final k in kinds) _Tag(kindLabel(k), error: true),
-          if (entry.isTest) const _Tag('test'),
+          for (final k in kinds) Tag(kindLabel(k), error: true),
+          if (entry.isTest) const Tag('test'),
           if (tables.isNotEmpty) Text(tables.join(', ')),
           Text(
             '${entry.runs}× · max ${formatMs(entry.maxTime)}'
             '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.text, {this.error = false});
-
-  final String text;
-  final bool error;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: error ? scheme.errorContainer : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 11,
-            color: error ? scheme.onErrorContainer : scheme.onSurfaceVariant,
-          ),
-        ),
       ),
     );
   }
@@ -320,7 +293,7 @@ class _RunsTab extends StatelessWidget {
             oneLine(run.sql),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: monospace,
           ),
           subtitle: Text(
             '${two(time.hour)}:${two(time.minute)}:${two(time.second)}'

@@ -46,6 +46,11 @@ class QueryDoctorInspector {
   static const _ownFrames = 'package:drift_query_doctor_flutter/';
 
   QueryDoctor? _doctor;
+  Set<String> _allowTables = const {};
+
+  /// The `allowTables` of the attached database's options: tables that may
+  /// be scanned, never given a suggested index.
+  Set<String> get allowTables => _allowTables;
   QueryExecutor? _executor;
 
   /// Whether a database is attached.
@@ -74,9 +79,21 @@ class QueryDoctorInspector {
     );
     final checked = executor.interceptWith(doctor);
     _doctor = doctor;
+    _allowTables = options.allowTables;
     _executor = checked;
     return checked.interceptWith(RunRecorder(store));
   }
+
+  /// A report on everything recorded, against [schema]: what the table
+  /// views and exports show.
+  QueryDoctorReport report({
+    SchemaMap schema = const SchemaMap([]),
+    bool includeTests = false,
+  }) => store.report(
+    schema: schema,
+    includeTests: includeTests,
+    allowTables: allowTables,
+  );
 
   /// Reads the attached database's schema: tables, columns, indexes and
   /// foreign keys. Empty when no database is attached. Its statements are
