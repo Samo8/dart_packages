@@ -56,10 +56,10 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 `package:flutter/material.dart` is deprecated from Flutter 3.47 in favour of `material_ui`, which needs Dart 3.13. The package keeps Flutter 3.35+ and imports `material.dart` with a line-level `ignore: deprecated_member_use`. Move to `material_ui` when the floor is raised.
 
 ## Release safety
-- `withQueryDoctorInspector()` returns `this` when asserts are off, like `withQueryDoctor`.
+- `withQueryDoctorInspector()` returns `this` unless `kDebugMode` (a constant, so the store, recorder and doctor are left out of release builds) and asserts are on.
 - `QueryDoctorInspector.builder` returns `child` unchanged when `!kDebugMode`. `kDebugMode` is a `const`, so the UI is tree-shaken from release and profile builds.
 - No plugin dependencies, so no native code ships.
-- Test: a unit test that forces the "asserts off" path through an injectable flag returns the same executor and child. A CI step runs `flutter build web --release` on the example and checks that the output has no `QueryDoctorInspector` symbol strings.
+- Test: a unit test passes `enabled: false` to `attachInspector` and `QueryDoctorOverlay` and gets the same executor and child back. `tool/check_release.sh` builds the example as a release APK in CI and fails if `InspectorStore`, `RunRecorder`, `QueryDoctorOverlay` or any screen is in the snapshot. Checked locally on an iOS release build: only the name of the `QueryDoctorInspector.builder` passthrough remains.
 
 ## Package setup
 - `packages/drift_query_doctor_flutter/`: `pubspec.yaml` (`resolution: workspace`, `version: 0.0.1`, `flutter: sdk`, `drift`, `drift_query_doctor`), `lib/drift_query_doctor_flutter.dart`, `lib/src/{store,recorder,inspector,widgets/…}`, `example/` (a Flutter app using the recipe schema: `recipes`, `steps`, `reviews`, `photos`, with one indexed and one unindexed query, on `NativeDatabase.memory()`), `test/`, `README.md`, `CHANGELOG.md`, `LICENSE`, `analysis_options.yaml`, `doc/PLAN.md`.
@@ -79,9 +79,9 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 8. ~~Statement detail (plan tree, suggestions, copy) → widget tests, with a mocked `Clipboard` channel.~~ Done: `lib/src/ui/statement_screen.dart`.
 9. ~~Tables screens → widget tests.~~ Done: `lib/src/ui/tables_screen.dart`.
 10. ~~Export menu + `onShare` → widget tests: the clipboard holds output equal to `toMarkdown()`, `toJson()` or `toHtml()`, and `onShare` gets the file name and text.~~ Done: `lib/src/export.dart`.
-11. Example app, README (setup, screenshots, the `share_plus` snippet, release notes), CHANGELOG 0.0.1, CI workflow incl. the release-build check → CI green, `flutter pub publish --dry-run` passes.
+11. ~~Example app, README (setup, screenshots, the `share_plus` snippet, release notes), CHANGELOG 0.0.1, CI workflow incl. the release-build check → CI green, `flutter pub publish --dry-run` passes.~~ Done. The release check builds an Android APK (`tool/check_release.sh`): Flutter web cannot compile `NativeDatabase`.
 
 ## Verification
 - `flutter pub get` at the root, then `dart test` in `packages/drift_query_doctor` and `flutter test` in `packages/drift_query_doctor_flutter`.
 - Run the example on a simulator: trigger the unindexed query, see the badge, open the detail, copy the `CREATE INDEX`, and copy the Markdown report.
-- `flutter build web --release` on the example: no inspector code in the output.
+- `tool/check_release.sh`: no inspector code in a release build of the example.

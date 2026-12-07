@@ -117,12 +117,17 @@ extension QueryDoctorInspectorExecutor on QueryExecutor {
   QueryExecutor withQueryDoctorInspector([
     QueryDoctorOptions options = const QueryDoctorOptions(),
     QueryDoctorInspector? inspector,
-  ]) => attachInspector(
-    this,
-    options,
-    inspector ?? QueryDoctorInspector.instance,
-    enabled: queryDoctorEnabled,
-  );
+  ]) =>
+      // kDebugMode is a constant, so release and profile builds leave the
+      // inspector out entirely.
+      kDebugMode
+      ? attachInspector(
+          this,
+          options,
+          inspector ?? QueryDoctorInspector.instance,
+          enabled: queryDoctorEnabled,
+        )
+      : this;
 }
 
 /// What [QueryDoctorInspectorExecutor.withQueryDoctorInspector] does, with

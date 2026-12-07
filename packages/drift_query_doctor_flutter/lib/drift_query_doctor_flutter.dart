@@ -1,6 +1,9 @@
 /// An in-app viewer for `drift_query_doctor` in Flutter debug builds.
 ///
-/// Work in progress; see `doc/PLAN.md`.
+/// ```dart
+/// MyDatabase(NativeDatabase.memory().withQueryDoctorInspector());
+/// MaterialApp(builder: QueryDoctorInspector.builder, home: const Home());
+/// ```
 library;
 
 export 'package:drift_query_doctor/drift_query_doctor.dart'

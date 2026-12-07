@@ -1,0 +1,22 @@
+name: drift_query_doctor_flutter_example
+description: A small recipe app that shows drift_query_doctor_flutter.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+  flutter: '>=3.35.0'
+
+dependencies:
+  drift: ^2.34.0
+  drift_query_doctor_flutter:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
