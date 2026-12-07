@@ -61,3 +61,67 @@ void runs(InspectorStore store, String sql, {int n = 1, int ms = 2}) {
     );
   }
 }
+
+/// A recipe schema: `recipes` (no index on `title`), `steps` (indexed
+/// foreign key to `recipes`), and `pantry` (only written).
+const recipeSchema = SchemaMap([
+  SchemaTable(
+    name: 'pantry',
+    columns: [
+      SchemaColumn(name: 'id', type: 'INTEGER', notNull: false, primaryKey: 1),
+      SchemaColumn(name: 'item', type: 'TEXT', notNull: true, primaryKey: 0),
+    ],
+    indexes: [],
+    foreignKeys: [],
+  ),
+  SchemaTable(
+    name: 'recipes',
+    columns: [
+      SchemaColumn(name: 'id', type: 'INTEGER', notNull: false, primaryKey: 1),
+      SchemaColumn(name: 'title', type: 'TEXT', notNull: true, primaryKey: 0),
+      SchemaColumn(
+        name: 'vegan',
+        type: 'INTEGER',
+        notNull: true,
+        primaryKey: 0,
+        boolean: true,
+      ),
+    ],
+    indexes: [],
+    foreignKeys: [],
+  ),
+  SchemaTable(
+    name: 'steps',
+    columns: [
+      SchemaColumn(name: 'id', type: 'INTEGER', notNull: false, primaryKey: 1),
+      SchemaColumn(
+        name: 'recipe_id',
+        type: 'INTEGER',
+        notNull: true,
+        primaryKey: 0,
+      ),
+    ],
+    indexes: [
+      SchemaIndex(
+        name: 'steps_recipe_id',
+        columns: ['recipe_id'],
+        unique: false,
+        origin: 'c',
+      ),
+    ],
+    foreignKeys: [
+      SchemaForeignKey(from: 'recipe_id', table: 'recipes', to: null),
+    ],
+  ),
+]);
+
+/// An inspector whose schema is [schema], with no database attached.
+class FakeInspector extends QueryDoctorInspector {
+  FakeInspector(this.schema)
+    : super(store: InspectorStore(throttle: Duration.zero));
+
+  final SchemaMap schema;
+
+  @override
+  Future<SchemaMap> readSchema() async => schema;
+}

@@ -10,7 +10,7 @@ import '../inspector.dart';
 import '../store.dart';
 import 'filter.dart';
 import 'format.dart';
-import 'statement_screen.dart';
+import 'tables_screen.dart';
 import 'widgets.dart';
 
 /// The inspector's home: statements as they run, and a log of runs.
@@ -45,16 +45,11 @@ class _StatementsScreenState extends State<StatementsScreen> {
     super.dispose();
   }
 
-  void _open(String sql) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      settings: const RouteSettings(name: 'query_doctor/statement'),
-      builder: (_) => StatementScreen(inspector: widget.inspector, sql: sql),
-    ),
-  );
+  void _open(String sql) => openStatement(context, widget.inspector, sql);
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
+    length: 3,
     child: Scaffold(
       appBar: AppBar(
         title: const Text('Query doctor'),
@@ -69,6 +64,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
           tabs: [
             Tab(text: 'Statements'),
             Tab(text: 'Runs'),
+            Tab(text: 'Tables'),
           ],
         ),
       ),
@@ -81,6 +77,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
             onOpen: _open,
           ),
           _RunsTab(runs: _store.runs, onOpen: _open),
+          TablesTab(inspector: widget.inspector),
         ],
       ),
     ),
