@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../inspector.dart';
-import 'statements_screen.dart';
+import 'query_doctor_screen.dart';
 
 /// A small draggable button over the app that shows how many statements
 /// have issues, and opens the inspector's screens on tap. A long press
@@ -93,12 +93,7 @@ class _QueryDoctorOverlayState extends State<QueryDoctorOverlay> {
     final navigator = _navigator();
     if (navigator == null) return;
     setState(() => _open = true);
-    await navigator.push(
-      MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'query_doctor'),
-        builder: (_) => StatementsScreen(inspector: _inspector),
-      ),
-    );
+    await navigator.push(queryDoctorRoute(_inspector));
     if (mounted) setState(() => _open = false);
   }
 

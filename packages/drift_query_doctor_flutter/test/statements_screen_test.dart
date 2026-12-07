@@ -1,5 +1,4 @@
 import 'package:drift_query_doctor_flutter/drift_query_doctor_flutter.dart';
-import 'package:drift_query_doctor_flutter/src/ui/statements_screen.dart';
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,7 +39,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(home: StatementsScreen(inspector: inspector)),
+      MaterialApp(home: QueryDoctorScreen(inspector: inspector)),
     );
     // Lets the store's pending change event fire.
     await tester.pump(const Duration(milliseconds: 1));

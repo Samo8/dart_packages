@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'recorder.dart';
 import 'store.dart';
 import 'ui/overlay.dart';
+import 'ui/query_doctor_screen.dart';
 
 /// The in-app viewer's state: the [store] that the database feeds and the
 /// screens read, and how to read the schema.
@@ -23,16 +24,57 @@ class QueryDoctorInspector {
   /// The default inspector.
   static final instance = QueryDoctorInspector();
 
+  /// Set by [enableOutsideDebug]. Only that method creates it, so a build
+  /// that never calls it leaves the inspector's code out.
+  static _OutsideDebug? _outsideDebug;
+
+  /// Lets the inspector run in profile and release builds too, e.g. an
+  /// internal build with a developer menu. Call it before the database is
+  /// opened, only in builds meant for developers.
+  ///
+  /// Off by default: without this call, debug builds behave as before and
+  /// other builds leave the inspector out. With it, the inspector's code
+  /// ships in that build, and every distinct statement is explained once on
+  /// its first run.
+  static void enableOutsideDebug() => _outsideDebug ??= const _OutsideDebug();
+
+  /// Whether the inspector runs in this build: in debug builds, or after
+  /// [enableOutsideDebug]. Use it to show or hide a developer-menu entry.
+  static bool get isEnabled => kDebugMode || _outsideDebug != null;
+
+  /// Undoes [enableOutsideDebug], for tests.
+  @visibleForTesting
+  static void resetOutsideDebug() => _outsideDebug = null;
+
   /// For `MaterialApp(builder: QueryDoctorInspector.builder)`: puts the
   /// inspector's button over the app, for [instance]. Returns [child]
-  /// unchanged in release and profile builds, where the overlay's code is
-  /// left out of the build.
+  /// unchanged unless [isEnabled]; in release and profile builds without
+  /// [enableOutsideDebug], the overlay's code is left out of the build.
   ///
   /// When the app already has a `builder`, wrap its result in a
-  /// [QueryDoctorOverlay] under `if (kDebugMode)` instead.
+  /// [QueryDoctorOverlay] under `if (QueryDoctorInspector.isEnabled)`
+  /// instead.
   static Widget builder(BuildContext context, Widget? child) {
     final app = child ?? const SizedBox.shrink();
-    return kDebugMode ? QueryDoctorOverlay(child: app) : app;
+    if (kDebugMode) return QueryDoctorOverlay(child: app);
+    return _outsideDebug?.overlay(app) ?? app;
+  }
+
+  /// Opens the inspector's home screen ([QueryDoctorScreen], route name
+  /// `query_doctor`) on the root navigator, or on the nearest one when
+  /// [rootNavigator] is false. Use it from your own developer menu, without
+  /// the floating button. Does nothing unless [isEnabled].
+  static Future<void> show(
+    BuildContext context, {
+    bool rootNavigator = true,
+    QueryDoctorInspector? inspector,
+  }) async {
+    final navigator = Navigator.of(context, rootNavigator: rootNavigator);
+    if (kDebugMode) {
+      await navigator.push<void>(queryDoctorRoute(inspector));
+    } else {
+      await _outsideDebug?.show(navigator, inspector);
+    }
   }
 
   /// Statements and runs seen so far.
@@ -109,7 +151,8 @@ class QueryDoctorInspector {
 extension QueryDoctorInspectorExecutor on QueryExecutor {
   /// Like `withQueryDoctor()`, and also feeds [QueryDoctorInspector]: the
   /// [inspector] given, or [QueryDoctorInspector.instance]. Returns this
-  /// executor unchanged when asserts are off (release and profile builds).
+  /// executor unchanged in release and profile builds, unless the app
+  /// called [QueryDoctorInspector.enableOutsideDebug] first.
   ///
   /// ```dart
   /// MyDatabase(NativeDatabase.memory().withQueryDoctorInspector());
@@ -127,7 +170,12 @@ extension QueryDoctorInspectorExecutor on QueryExecutor {
           inspector ?? QueryDoctorInspector.instance,
           enabled: queryDoctorEnabled,
         )
-      : this;
+      : QueryDoctorInspector._outsideDebug?.attach(
+              this,
+              options,
+              inspector ?? QueryDoctorInspector.instance,
+            ) ??
+            this;
 }
 
 /// What [QueryDoctorInspectorExecutor.withQueryDoctorInspector] does, with
@@ -139,3 +187,22 @@ QueryExecutor attachInspector(
   QueryDoctorInspector inspector, {
   required bool enabled,
 }) => enabled ? inspector.attach(executor, options) : executor;
+
+/// The inspector outside debug builds, after
+/// [QueryDoctorInspector.enableOutsideDebug].
+class _OutsideDebug {
+  const _OutsideDebug();
+
+  QueryExecutor attach(
+    QueryExecutor executor,
+    QueryDoctorOptions options,
+    QueryDoctorInspector inspector,
+  ) => inspector.attach(executor, options);
+
+  Widget overlay(Widget app) => QueryDoctorOverlay(child: app);
+
+  Future<void> show(
+    NavigatorState navigator,
+    QueryDoctorInspector? inspector,
+  ) => navigator.push(queryDoctorRoute(inspector));
+}

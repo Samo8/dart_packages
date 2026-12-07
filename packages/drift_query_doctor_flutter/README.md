@@ -4,12 +4,26 @@ An in-app viewer for [drift_query_doctor](https://pub.dev/packages/drift_query_d
 
 It adds nothing to release builds and has no plugin dependencies.
 
-## Setup
+## Install
 
 ```yaml
 dependencies:
   drift_query_doctor_flutter: ^0.0.1
 ```
+
+Or from git, before a release or to try `main`:
+
+```yaml
+dependencies:
+  drift_query_doctor_flutter:
+    git:
+      url: https://github.com/Samo8/dart_packages
+      path: packages/drift_query_doctor_flutter
+```
+
+A `path:` to a local checkout works the same way. Either way it uses `drift_query_doctor` 0.0.2 or later from pub.dev, and no `dependency_overrides` are needed. If your app also lists `drift_query_doctor` itself, e.g. in `dev_dependencies` for `expectNoFullScans`, use `^0.0.2`: `^0.0.1` means `>=0.0.1 <0.0.2` and conflicts.
+
+## Setup
 
 Two lines:
 
@@ -38,6 +52,22 @@ builder: (context, child) {
   return kDebugMode ? QueryDoctorOverlay(child: app) : app;
 },
 ```
+
+## Open it from your own developer menu
+
+Skip the floating button and open the inspector from a menu entry, next to other debug tools:
+
+```dart
+// Pushes it on the root navigator; rootNavigator: false uses the nearest.
+QueryDoctorInspector.show(context);
+
+// Or push the screen yourself.
+Navigator.of(context).push(
+  MaterialPageRoute<void>(builder: (_) => const QueryDoctorScreen()),
+);
+```
+
+`show` does nothing in release and profile builds. Show the menu entry only when `QueryDoctorInspector.isEnabled`.
 
 ## What you see
 
@@ -69,11 +99,32 @@ QueryDoctorInspector.instance.onShare = (fileName, text) =>
 
 Open the HTML file in a desktop browser: it works offline from `file://`.
 
+## What is stored
+
+Only what the doctor sees in the SQL text: statements with `?` placeholders, plans, tables, call sites, run times and row counts. Argument values are never stored, so the data your app reads and writes stays out of the inspector and its exports.
+
+A failed run keeps its error's type, sqlite result code and the first line of its message, with quoted text replaced by `'…'`, e.g. `SqliteException(2067): UNIQUE constraint failed: recipes.title`. Full error texts can quote values (sqlite lists a statement's parameters), so the rest is dropped.
+
 ## Release builds
 
 - `withQueryDoctorInspector()` returns the executor unchanged when asserts are off, in release and profile builds, like `withQueryDoctor()`.
 - `QueryDoctorInspector.builder` returns the app unchanged unless `kDebugMode`. That is a constant, so the button and screens are left out of release builds.
 - No plugins, so no native code is added to any build.
+
+### Internal builds
+
+To use the inspector in a profile or release build meant for developers, e.g. an internal build with a developer menu, opt in before the database is opened:
+
+```dart
+void main() {
+  if (const bool.fromEnvironment('INTERNAL_BUILD')) {
+    QueryDoctorInspector.enableOutsideDebug();
+  }
+  runApp(const MyApp());
+}
+```
+
+Then `withQueryDoctorInspector`, `builder` and `show` work as in debug. The inspector's code ships in that build, and each distinct statement is explained once on its first run. Builds that never call it are unchanged: the inspector is left out.
 
 ## Good to know
 

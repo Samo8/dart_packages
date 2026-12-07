@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import 'errors.dart';
 import 'store.dart';
 
 /// Times every statement the app runs and adds it to an [InspectorStore].
@@ -32,7 +33,7 @@ class RunRecorder extends QueryInterceptor {
       _add(sql, kind, startedAt, watch.elapsed, rows: rows?.call(result));
       return result;
     } on Object catch (e) {
-      _add(sql, kind, startedAt, watch.elapsed, error: '$e');
+      _add(sql, kind, startedAt, watch.elapsed, error: describeError(e));
       rethrow;
     }
   }
@@ -139,7 +140,7 @@ class RunRecorder extends QueryInterceptor {
           RunKind.batch,
           startedAt,
           share,
-          error: error == null ? null : '$error',
+          error: error == null ? null : describeError(error),
         );
       }
     }

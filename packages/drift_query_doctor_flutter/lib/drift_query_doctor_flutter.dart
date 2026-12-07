@@ -13,3 +13,4 @@ export 'src/export.dart';
 export 'src/inspector.dart' hide attachInspector;
 export 'src/store.dart';
 export 'src/ui/overlay.dart';
+export 'src/ui/query_doctor_screen.dart' show QueryDoctorScreen;

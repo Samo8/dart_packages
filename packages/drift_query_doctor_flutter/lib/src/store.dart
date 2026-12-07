@@ -52,7 +52,9 @@ class QueryRun {
   /// `DELETE`. Null when not known.
   final int? rows;
 
-  /// The error it failed with, or null when it succeeded.
+  /// The error it failed with, or null when it succeeded: its type, sqlite
+  /// result code and the first line of its message, with quoted text
+  /// replaced by `'…'`. Never the statement's argument values.
   final String? error;
 }
 

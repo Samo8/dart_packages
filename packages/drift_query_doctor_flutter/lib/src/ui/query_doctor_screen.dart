@@ -14,23 +14,36 @@ import 'format.dart';
 import 'tables_screen.dart';
 import 'widgets.dart';
 
-/// The inspector's home: statements as they run, and a log of runs.
-class StatementsScreen extends StatefulWidget {
-  /// The home screen for [inspector].
-  const StatementsScreen({super.key, required this.inspector});
+/// The route that opens [QueryDoctorScreen], named `query_doctor`.
+Route<void> queryDoctorRoute([QueryDoctorInspector? inspector]) =>
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: 'query_doctor'),
+      builder: (_) => QueryDoctorScreen(inspector: inspector),
+    );
 
-  /// Whose statements to show.
-  final QueryDoctorInspector inspector;
+/// The inspector's home: statements as they run, a log of runs, and the
+/// tables. Push it from your own developer menu, or use
+/// `QueryDoctorInspector.show`.
+class QueryDoctorScreen extends StatefulWidget {
+  /// The home screen for [inspector], or for
+  /// [QueryDoctorInspector.instance].
+  const QueryDoctorScreen({super.key, this.inspector});
+
+  /// Whose statements to show; [QueryDoctorInspector.instance] when null.
+  final QueryDoctorInspector? inspector;
 
   @override
-  State<StatementsScreen> createState() => _StatementsScreenState();
+  State<QueryDoctorScreen> createState() => _QueryDoctorScreenState();
 }
 
-class _StatementsScreenState extends State<StatementsScreen> {
+class _QueryDoctorScreenState extends State<QueryDoctorScreen> {
   StreamSubscription<void>? _changes;
   var _filter = const StatementFilter();
 
-  InspectorStore get _store => widget.inspector.store;
+  QueryDoctorInspector get _inspector =>
+      widget.inspector ?? QueryDoctorInspector.instance;
+
+  InspectorStore get _store => _inspector.store;
 
   @override
   void initState() {
@@ -47,18 +60,12 @@ class _StatementsScreenState extends State<StatementsScreen> {
   }
 
   Future<void> _export(ExportFormat format) async {
-    final text = await exportReport(widget.inspector, format);
+    final text = await exportReport(_inspector, format);
     if (!mounted) return;
-    await shareOrCopy(
-      context,
-      widget.inspector,
-      format.fileName,
-      text,
-      format.label,
-    );
+    await shareOrCopy(context, _inspector, format.fileName, text, format.label);
   }
 
-  void _open(String sql) => openStatement(context, widget.inspector, sql);
+  void _open(String sql) => openStatement(context, _inspector, sql);
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
@@ -99,7 +106,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
             onOpen: _open,
           ),
           _RunsTab(runs: _store.runs, onOpen: _open),
-          TablesTab(inspector: widget.inspector),
+          TablesTab(inspector: _inspector),
         ],
       ),
     ),

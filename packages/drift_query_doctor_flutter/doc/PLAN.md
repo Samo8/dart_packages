@@ -85,3 +85,10 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 - `flutter pub get` at the root, then `dart test` in `packages/drift_query_doctor` and `flutter test` in `packages/drift_query_doctor_flutter`.
 - Run the example on a simulator: trigger the unindexed query, see the badge, open the detail, copy the `CREATE INDEX`, and copy the Markdown report.
 - `tool/check_release.sh`: no inspector code in a release build of the example.
+
+## After a first trial in an app
+
+1. ~~`QueryDoctorInspector.show(context, {rootNavigator})` and an exported `QueryDoctorScreen`, to open it from a developer menu.~~ Done.
+2. ~~Installing from git or a path: documented. `drift_query_doctor` 0.0.2 is on pub.dev, so no override is needed; an app's own `drift_query_doctor: ^0.0.1` conflicts and must become `^0.0.2`.~~ Done.
+3. ~~Argument values are never stored; failed runs keep the error's type, code and first line with quoted text replaced (`lib/src/errors.dart`).~~ Done.
+4. ~~`QueryDoctorInspector.enableOutsideDebug()`, off by default. Only that method creates the object that attaches outside debug, so builds that never call it still leave the inspector out (checked on iOS release builds both ways).~~ Done.

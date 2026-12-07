@@ -1,5 +1,5 @@
 import 'package:drift_query_doctor/drift_query_doctor.dart';
-import 'package:drift_query_doctor_flutter/src/ui/statements_screen.dart';
+import 'package:drift_query_doctor_flutter/src/ui/query_doctor_screen.dart';
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,7 +24,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(home: StatementsScreen(inspector: inspector)),
+      MaterialApp(home: QueryDoctorScreen(inspector: inspector)),
     );
     await tester.tap(find.text('Tables'));
     await tester.pumpAndSettle();
@@ -81,7 +81,7 @@ void main() {
     inspector = FakeInspector(const SchemaMap([]));
     inspector.store.addReport(report(_scan, issues: [scan('recipes')]));
     await tester.pumpWidget(
-      MaterialApp(home: StatementsScreen(inspector: inspector)),
+      MaterialApp(home: QueryDoctorScreen(inspector: inspector)),
     );
     await tester.tap(find.text('Tables'));
     await tester.pumpAndSettle();
