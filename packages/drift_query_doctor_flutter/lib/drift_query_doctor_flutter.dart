@@ -5,3 +5,5 @@ library;
 
 export 'package:drift_query_doctor/drift_query_doctor.dart'
     show QueryDoctorOptions, queryDoctorEnabled;
+
+export 'src/store.dart';
