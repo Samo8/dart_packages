@@ -1,9 +1,11 @@
 import 'package:drift/drift.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+import 'package:flutter/widgets.dart';
 
 import 'recorder.dart';
 import 'store.dart';
+import 'ui/overlay.dart';
 
 /// The in-app viewer's state: the [store] that the database feeds and the
 /// screens read, and how to read the schema.
@@ -20,6 +22,18 @@ class QueryDoctorInspector {
 
   /// The default inspector.
   static final instance = QueryDoctorInspector();
+
+  /// For `MaterialApp(builder: QueryDoctorInspector.builder)`: puts the
+  /// inspector's button over the app, for [instance]. Returns [child]
+  /// unchanged in release and profile builds, where the overlay's code is
+  /// left out of the build.
+  ///
+  /// When the app already has a `builder`, wrap its result in a
+  /// [QueryDoctorOverlay] under `if (kDebugMode)` instead.
+  static Widget builder(BuildContext context, Widget? child) {
+    final app = child ?? const SizedBox.shrink();
+    return kDebugMode ? QueryDoctorOverlay(child: app) : app;
+  }
 
   /// Statements and runs seen so far.
   final InspectorStore store;

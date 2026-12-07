@@ -8,7 +8,7 @@
   1. `NativeDatabase(file).withQueryDoctorInspector()` instead of `withQueryDoctor()`, with the same optional `QueryDoctorOptions`.
   2. `MaterialApp(builder: QueryDoctorInspector.builder)` (or wrap `child` by hand when `builder` is already used).
   A default `QueryDoctorInspector.instance` connects the two, so nothing has to be passed between them.
-- **Opening:** a small draggable floating button with an issue-count badge, added by `builder`. It opens a full-screen panel with its own `Navigator`, so the app's navigator is untouched and no `navigatorKey` is needed. A long press hides the button until the next restart. No shake (needs `sensors_plus`) and no notification (needs a plugin).
+- **Opening:** a small draggable floating button with an issue-count badge, added by `builder`. It pushes the inspector's screens on the app's root navigator, found below the overlay, so Android's back button and the app's theme work as usual, and no `navigatorKey` is needed. A long press hides the button until the next restart. No shake (needs `sensors_plus`) and no notification (needs a plugin).
 - **Diagram:** native Flutter screens for lists, details and tables. The existing HTML diagram is exported (copied), not shown in a WebView. `webview_flutter` is a plugin, does not run on Windows, Linux or web, and the page is built for a desktop browser.
 - **Sharing:** no plugins (Alice ships `share_plus`, `path_provider`, `open_file` and `permission_handler` in its core; this package ships none). Copy SQL, Markdown, JSON or HTML to the clipboard, plus an optional `onShare(String fileName, String text)` that the app can connect to `share_plus`. The README shows the 3-line snippet.
 - **Counts and timings:** recorded in the Flutter package by its own interceptor, wrapped outside the doctor, so it never sees the doctor's own `EXPLAIN` statements. The core does not change for this.
@@ -52,6 +52,9 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
    - Table detail: columns (PK, boolean, FK), indexes, foreign keys in and out, the statements that read or write it, and its suggestions.
 4. **Export** (app-bar menu): copy Markdown, JSON or HTML report, or a single statement as Markdown. `onShare` is used when set.
 
+## Flutter versions
+`package:flutter/material.dart` is deprecated from Flutter 3.47 in favour of `material_ui`, which needs Dart 3.13. The package keeps Flutter 3.35+ and imports `material.dart` with a line-level `ignore: deprecated_member_use`. Move to `material_ui` when the floor is raised.
+
 ## Release safety
 - `withQueryDoctorInspector()` returns `this` when asserts are off, like `withQueryDoctor`.
 - `QueryDoctorInspector.builder` returns `child` unchanged when `!kDebugMode`. `kDebugMode` is a `const`, so the UI is tree-shaken from release and profile builds.
@@ -71,7 +74,7 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 3. ~~`InspectorStore` (caps, ordering, merge of the report into its entry, app/test re-report, `clear`) → unit tests.~~ Done in `lib/src/store.dart`.
 4. ~~`_RunRecorder` + `withQueryDoctorInspector()` → integration test on `NativeDatabase.memory()`: counts and timings recorded, `EXPLAIN` not counted, report attached, user callbacks still called, release path returns `this`.~~ Done: `RunRecorder` in `lib/src/recorder.dart`, `QueryDoctorInspector.attach` in `lib/src/inspector.dart`. The recorder's frames are skipped, so call sites stay on app code.
 5. ~~Schema read through the executor → test: tables, indexes and FKs match `SchemaMap.read(db)`, and no extra statements are recorded.~~ Done: `QueryDoctorInspector.readSchema`.
-6. Floating button + panel (`builder`) → widget tests: the badge count updates, tapping opens the panel, back closes it, the release path returns `child`.
+6. ~~Floating button + panel (`builder`) → widget tests: the badge count updates, tapping opens the panel, back closes it, the release path returns `child`.~~ Done: `QueryDoctorOverlay` in `lib/src/ui/overlay.dart`.
 7. Statements screen (sort, filters, search, Runs tab) → widget tests with a seeded store.
 8. Statement detail (plan tree, suggestions, copy) → widget tests, with a mocked `Clipboard` channel.
 9. Tables screens → widget tests.
