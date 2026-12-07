@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../inspector.dart';
+
 /// Copies [text] to the clipboard and says so in a snack bar.
 Future<void> copyText(BuildContext context, String text, String what) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -11,6 +13,23 @@ Future<void> copyText(BuildContext context, String text, String what) async {
   messenger
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text('Copied $what')));
+}
+
+/// Hands [text] to [QueryDoctorInspector.onShare] as [fileName] when set,
+/// else copies it.
+Future<void> shareOrCopy(
+  BuildContext context,
+  QueryDoctorInspector inspector,
+  String fileName,
+  String text,
+  String what,
+) async {
+  final share = inspector.onShare;
+  if (share != null) {
+    share(fileName, text);
+  } else {
+    await copyText(context, text, what);
+  }
 }
 
 /// The monospace style for SQL and plans.

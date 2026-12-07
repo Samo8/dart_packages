@@ -6,6 +6,7 @@ import 'package:drift_query_doctor/drift_query_doctor.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../export.dart';
 import '../inspector.dart';
 import 'format.dart';
 import 'widgets.dart';
@@ -58,7 +59,26 @@ class _StatementScreenState extends State<StatementScreen> {
     final entry = widget.inspector.store[widget.sql];
     final report = entry?.report;
     return Scaffold(
-      appBar: AppBar(title: const Text('Statement')),
+      appBar: AppBar(
+        title: const Text('Statement'),
+        actions: [
+          if (entry != null)
+            IconButton(
+              tooltip: 'Share as Markdown',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () => shareOrCopy(
+                context,
+                widget.inspector,
+                'query_doctor_statement.md',
+                statementMarkdown(
+                  entry,
+                  report == null ? const [] : _suggestionsFor(report),
+                ),
+                'statement',
+              ),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
@@ -131,11 +151,16 @@ class _StatementScreenState extends State<StatementScreen> {
     );
   }
 
+  List<IndexSuggestion> _suggestionsFor(QueryReport report) =>
+      report.issues.isEmpty
+      ? const []
+      : widget.inspector
+            .report(schema: _schema, includeTests: true)
+            .suggestionsFor(report);
+
   List<Widget> _suggestions(QueryReport report) {
     if (report.issues.isEmpty) return const [];
-    final suggestions = widget.inspector
-        .report(schema: _schema, includeTests: true)
-        .suggestionsFor(report);
+    final suggestions = _suggestionsFor(report);
     if (suggestions.isEmpty) return const [];
     return [
       Section(

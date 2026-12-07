@@ -78,7 +78,7 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 7. ~~Statements screen (sort, filters, search, Runs tab) → widget tests with a seeded store.~~ Done: `lib/src/ui/statements_screen.dart`, filters in `lib/src/ui/filter.dart`.
 8. ~~Statement detail (plan tree, suggestions, copy) → widget tests, with a mocked `Clipboard` channel.~~ Done: `lib/src/ui/statement_screen.dart`.
 9. ~~Tables screens → widget tests.~~ Done: `lib/src/ui/tables_screen.dart`.
-10. Export menu + `onShare` → widget tests: the clipboard holds output equal to `toMarkdown()`, `toJson()` or `toHtml()`, and `onShare` gets the file name and text.
+10. ~~Export menu + `onShare` → widget tests: the clipboard holds output equal to `toMarkdown()`, `toJson()` or `toHtml()`, and `onShare` gets the file name and text.~~ Done: `lib/src/export.dart`.
 11. Example app, README (setup, screenshots, the `share_plus` snippet, release notes), CHANGELOG 0.0.1, CI workflow incl. the release-build check → CI green, `flutter pub publish --dry-run` passes.
 
 ## Verification

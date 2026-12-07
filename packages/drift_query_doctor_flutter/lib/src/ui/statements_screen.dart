@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
 
+import '../export.dart';
 import '../inspector.dart';
 import '../store.dart';
 import 'filter.dart';
@@ -45,6 +46,18 @@ class _StatementsScreenState extends State<StatementsScreen> {
     super.dispose();
   }
 
+  Future<void> _export(ExportFormat format) async {
+    final text = await exportReport(widget.inspector, format);
+    if (!mounted) return;
+    await shareOrCopy(
+      context,
+      widget.inspector,
+      format.fileName,
+      text,
+      format.label,
+    );
+  }
+
   void _open(String sql) => openStatement(context, widget.inspector, sql);
 
   @override
@@ -54,6 +67,15 @@ class _StatementsScreenState extends State<StatementsScreen> {
       appBar: AppBar(
         title: const Text('Query doctor'),
         actions: [
+          PopupMenuButton<ExportFormat>(
+            tooltip: 'Export',
+            icon: const Icon(Icons.ios_share),
+            onSelected: _export,
+            itemBuilder: (_) => [
+              for (final f in ExportFormat.values)
+                PopupMenuItem(value: f, child: Text(f.label)),
+            ],
+          ),
           IconButton(
             tooltip: 'Clear',
             icon: const Icon(Icons.delete_sweep_outlined),
