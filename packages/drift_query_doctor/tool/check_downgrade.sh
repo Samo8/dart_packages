@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(cd ../.. && pwd)"
 
-trap '(cd "$root" && dart pub upgrade >/dev/null)' EXIT
-(cd "$root" && dart pub downgrade)
+trap '(cd "$root" && flutter pub upgrade >/dev/null)' EXIT
+(cd "$root" && flutter pub downgrade)
 dart analyze --fatal-infos
 dart test

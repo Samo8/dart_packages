@@ -1,0 +1,9 @@
+analyzer:
+  exclude:
+    - build/**
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Every public API is documented, for pub.dev and for agents reading it.
+    - public_member_api_docs

@@ -6,6 +6,7 @@ environment:
 
 workspace:
   - packages/drift_query_doctor
+  - packages/drift_query_doctor_flutter
 
 dev_dependencies:
   lints: ^6.0.0

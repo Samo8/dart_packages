@@ -4,7 +4,8 @@
 # A pub workspace builds one sqlite for every package, chosen in the root
 # pubspec. So this copies the workspace to a temporary directory, selects
 # sqlite3mc there with `hooks: user_defines`, and runs
-# test/encryption_test.dart. QUERY_DOCTOR_EXPECT_SQLITE3MC makes the tests
+# test/encryption_test.dart. The workspace has a Flutter package, so it
+# resolves with `flutter pub get`. QUERY_DOCTOR_EXPECT_SQLITE3MC makes the tests
 # fail, rather than skip, if the build is not sqlite3mc.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,6 +25,6 @@ hooks:
 YAML
 
 cd "$work"
-dart pub get >/dev/null
+flutter pub get >/dev/null
 cd "packages/$package"
 QUERY_DOCTOR_EXPECT_SQLITE3MC=1 dart test test/encryption_test.dart

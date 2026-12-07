@@ -66,8 +66,8 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
   - **The existing core workflow breaks:** `dart pub get` at a root with a Flutter member fails. Switch it to `flutter-action` plus `flutter pub get` / `flutter pub downgrade`, and keep `dart test` in the core.
 
 ## Ordered work list (each with its test)
-1. Core `copyWith` + public enabled flag → core unit tests. CHANGELOG 0.0.2.
-2. Scaffold the package, add it to the workspace, fix the core CI → `flutter pub get` at the root, then the core `dart test` and an empty `flutter test` pass.
+1. ~~Core `copyWith` + public enabled flag → core unit tests. CHANGELOG 0.0.2.~~ Done, published as 0.0.2.
+2. ~~Scaffold the package, add it to the workspace, fix the core CI → `flutter pub get` at the root, then the core `dart test` and an empty `flutter test` pass.~~ Done; `publish_to: none` until step 11.
 3. `InspectorStore` (caps, ordering, merge of the report into its entry, app/test re-report, `clear`) → unit tests.
 4. `_RunRecorder` + `withQueryDoctorInspector()` → integration test on `NativeDatabase.memory()`: counts and timings recorded, `EXPLAIN` not counted, report attached, user callbacks still called, release path returns `this`.
 5. Schema read through the executor → test: tables, indexes and FKs match `SchemaMap.read(db)`, and no extra statements are recorded.

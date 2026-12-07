@@ -1,0 +1,23 @@
+name: drift_query_doctor_flutter
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/drift_query_doctor_flutter/**', 'packages/drift_query_doctor/lib/**', 'pubspec.yaml', '.github/workflows/drift_query_doctor_flutter.yaml']
+  pull_request:
+    paths: ['packages/drift_query_doctor_flutter/**', 'packages/drift_query_doctor/lib/**', 'pubspec.yaml', '.github/workflows/drift_query_doctor_flutter.yaml']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - working-directory: packages/drift_query_doctor_flutter
+        run: flutter analyze --fatal-infos
+      - working-directory: packages/drift_query_doctor_flutter
+        run: flutter test
