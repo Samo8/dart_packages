@@ -75,7 +75,7 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 4. ~~`_RunRecorder` + `withQueryDoctorInspector()` → integration test on `NativeDatabase.memory()`: counts and timings recorded, `EXPLAIN` not counted, report attached, user callbacks still called, release path returns `this`.~~ Done: `RunRecorder` in `lib/src/recorder.dart`, `QueryDoctorInspector.attach` in `lib/src/inspector.dart`. The recorder's frames are skipped, so call sites stay on app code.
 5. ~~Schema read through the executor → test: tables, indexes and FKs match `SchemaMap.read(db)`, and no extra statements are recorded.~~ Done: `QueryDoctorInspector.readSchema`.
 6. ~~Floating button + panel (`builder`) → widget tests: the badge count updates, tapping opens the panel, back closes it, the release path returns `child`.~~ Done: `QueryDoctorOverlay` in `lib/src/ui/overlay.dart`.
-7. Statements screen (sort, filters, search, Runs tab) → widget tests with a seeded store.
+7. ~~Statements screen (sort, filters, search, Runs tab) → widget tests with a seeded store.~~ Done: `lib/src/ui/statements_screen.dart`, filters in `lib/src/ui/filter.dart`.
 8. Statement detail (plan tree, suggestions, copy) → widget tests, with a mocked `Clipboard` channel.
 9. Tables screens → widget tests.
 10. Export menu + `onShare` → widget tests: the clipboard holds output equal to `toMarkdown()`, `toJson()` or `toHtml()`, and `onShare` gets the file name and text.
