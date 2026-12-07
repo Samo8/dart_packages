@@ -26,7 +26,8 @@ An agent reading your Dart code can't see what SQL drift generates or what sqlit
 | Job | Needs | Tool |
 |---|---|---|
 | Watch queries while you use the app | A debug build of the app | `withQueryDoctor()` |
-| Fail a test on a slow query | Your tests | `expectNoFullScans()` |
+| Fail a test on a slow query | Your tests | `stream.traced()` | Extension on `Stream`: gives a drift `watch()` query the line that created it as its call site |
+| `expectNoFullScans()` |
 | Record every issue in a test run | Your tests | `QueryReportCollector` |
 | Merge, gate CI, write a report | Only the recorded files | `drift_query_doctor report` |
 | Draw the schema | Only a `.sqlite` file | `drift_query_doctor schema` |
@@ -47,7 +48,7 @@ Checking queries needs your code to run, because drift builds its SQL at runtime
 
 ```yaml
 dev_dependencies:
-  drift_query_doctor: ^0.0.2
+  drift_query_doctor: ^0.0.3
 ```
 
 ## By hand
@@ -358,6 +359,18 @@ See the [API docs](https://pub.dev/documentation/drift_query_doctor/latest/) and
 The statements `QueryReportCollector.addSchema` runs to read the schema are never checked or recorded. Wrap your own setup queries in `QueryDoctor.unchecked(() async { ... })` for the same effect.
 
 A call site under `test/`, `integration_test/` or in a `*_test.dart` file makes the statement a test statement. Reports count app statements only unless told otherwise. When the same SQL ran from both, the app call site wins.
+
+### Stream queries
+
+drift runs a `watch()` query from its stream store: when the stream is listened to, and again after every change to the tables it reads. No app code is on the stack then, so such a statement is marked as a stream query (`QueryReport.isStream`, `callSiteKind: "stream"` in JSON) and reports say "Stream query (drift re-runs it after table changes)" instead of an empty call site.
+
+To see the line that created the stream, add `.traced()`:
+
+```dart
+Stream<List<Recipe>> watchRecipes() => select(recipes).watch().traced();
+```
+
+The doctor then names that line, and keeps it for later runs of the same SQL. `traced()` returns the stream unchanged until a `QueryDoctor` exists, so it costs nothing in release builds.
 
 ## Suggested indexes
 

@@ -1,3 +1,8 @@
+## 0.0.3
+
+- Stream queries: statements drift runs for a `watch()` stream, when it is listened to and again after table changes, are marked `QueryReport.isStream`. They have no app frame on the stack, so instead of an empty call site, reports, Markdown, the HTML page and `toString` say "Stream query (drift re-runs it after table changes)". JSON has `callSiteKind`: `app`, `test`, `stream` or null.
+- `stream.traced()` (`TracedStream`): remembers the line that created a stream, e.g. `select(recipes).watch().traced()`, so its statement gets that call site, also on later runs. Does nothing until a `QueryDoctor` exists, as in release builds.
+
 ## 0.0.2
 
 - `QueryDoctorOptions.copyWith`, so a package or app can add its own callbacks to existing options.

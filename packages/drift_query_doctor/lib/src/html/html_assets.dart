@@ -755,6 +755,7 @@ const htmlJs = r'''
     var tags = kinds.size ? Array.from(kinds).map(kindTag)
       : [kindTag(s.checked ? 'clean' : 'write')];
     if (s.test) tags.unshift(h('span', { 'class': 'tag', text: 'test' }));
+    if (s.stream) tags.unshift(h('span', { 'class': 'tag', text: 'stream' }));
     var counted = includeTests || !s.test;
     var sql = s.sql.replace(/\s+/g, ' ');
     var d = h('details', {}, [
@@ -764,7 +765,10 @@ const htmlJs = r'''
       ])),
       h('h4', { text: 'SQL' }), h('pre', { text: s.sql }),
       h('h4', { text: 'Plan' }), h('pre', { text: s.plan || '(none)' }),
-      h('h4', { text: 'Call site' }), h('pre', { text: s.callSite || 'unknown' }),
+      h('h4', { text: 'Call site' }), h('pre', {
+        text: s.callSite ? s.callSite + (s.stream ? ' (stream)' : '')
+          : s.stream ? D.streamLabel : 'unknown'
+      }),
       s.suggestions.length && counted ? h('h4', { text: 'Suggested index' }) : null,
       s.suggestions.length && counted ? h('pre', {
         text: s.suggestions.map(function (x) {
@@ -866,7 +870,7 @@ const htmlJs = r'''
     g.textContent = '';
     var vis = visible(), links = new Map(), files = new Set(), names = new Set();
     vis.forEach(function (s) {
-      var f = s.file || '(unknown call site)';
+      var f = s.file || (s.stream ? '(stream queries)' : '(unknown call site)');
       files.add(f);
       s.tables.forEach(function (t) {
         names.add(t);

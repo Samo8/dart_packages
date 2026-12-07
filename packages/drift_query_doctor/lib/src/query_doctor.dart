@@ -5,6 +5,7 @@ import 'package:stack_trace/stack_trace.dart';
 
 import 'call_site.dart';
 import 'plan_analyzer.dart';
+import 'stream_trace.dart';
 
 /// Settings for [QueryDoctor].
 class QueryDoctorOptions {
@@ -94,7 +95,13 @@ class QueryReport {
     required this.issues,
     this.callSite,
     this.tables = const [],
+    this.isStream = false,
   });
+
+  /// What reports, the Markdown page, the HTML page and the in-app viewer
+  /// show for a stream query without a [callSite].
+  static const streamLabel =
+      'Stream query (drift re-runs it after table changes)';
 
   /// Reads a report back from [toJson], e.g. from a collector's file.
   factory QueryReport.fromJson(Map<String, Object?> json) => QueryReport(
@@ -113,6 +120,7 @@ class QueryReport {
         PlanRow.fromMap(r),
     ],
     tables: [...?(json['tables'] as List?)?.cast<String>()],
+    isStream: json['callSiteKind'] == 'stream',
   );
 
   /// The statement as drift sent it, with `?` placeholders.
@@ -129,13 +137,35 @@ class QueryReport {
   /// before this field existed.
   final List<String> tables;
 
-  /// The first stack frame outside drift and this package, if found.
+  /// The first stack frame outside drift and this package, if found. For a
+  /// stream query, the line that created the stream when it was made with
+  /// [TracedStream.traced], and usually null otherwise; see [isStream].
   final String? callSite;
+
+  /// Whether drift ran the statement for a stream (`watch()`), which it
+  /// runs again after every change to the tables it reads. Such runs come
+  /// from drift's stream store, not from app code, so they have no call
+  /// site unless the stream was made with [TracedStream.traced].
+  final bool isStream;
+
+  /// How the call site was found: `stream` for [isStream], `test` or `app`
+  /// for a [callSite] in test or app code, or null when there is none.
+  String? get callSiteKind => isStream
+      ? 'stream'
+      : callSite == null
+      ? null
+      : isTestCallSite
+      ? 'test'
+      : 'app';
+
+  /// [callSite], or [streamLabel] for a stream query without one, or null.
+  String? get callSiteLabel => callSite ?? (isStream ? streamLabel : null);
 
   /// The report as JSON; read it back with [QueryReport.fromJson].
   Map<String, Object?> toJson() => {
     'sql': sql,
     'callSite': callSite,
+    'callSiteKind': callSiteKind,
     'tables': tables,
     'issues': [
       for (final i in issues)
@@ -161,6 +191,7 @@ class QueryReport {
     issues: issues,
     callSite: callSite,
     tables: tables,
+    isStream: isStream,
   );
 
   /// The Dart file in [callSite], e.g. `package:app/dao.dart` or
@@ -219,7 +250,8 @@ class QueryReport {
       '  SQL: $sql',
       '  Plan:',
       for (final line in planText.split('\n')) '    $line',
-      if (callSite != null) '  At: $callSite',
+      if (callSiteLabel case final at?)
+        '  At: $at${isStream && callSite != null ? ' (stream)' : ''}',
     ].join('\n');
   }
 }
@@ -232,7 +264,9 @@ class QueryReport {
 /// non-sqlite dialects.
 class QueryDoctor extends QueryInterceptor {
   /// A doctor with [options].
-  QueryDoctor([this.options = const QueryDoctorOptions()]);
+  QueryDoctor([this.options = const QueryDoctorOptions()]) {
+    _anyCreated = true;
+  }
 
   /// What to check and where issues go.
   final QueryDoctorOptions options;
@@ -241,6 +275,15 @@ class QueryDoctor extends QueryInterceptor {
   /// only test code did.
   final _seen = <String, bool>{};
   final _reports = <QueryReport>[];
+
+  /// Where stream queries were created, by SQL, from [TracedStream.traced].
+  /// Kept by [reset]: the code that creates a stream does not change.
+  final _streamSites = <String, String>{};
+
+  /// Whether a doctor was ever made in this isolate: [TracedStream.traced]
+  /// does nothing until then.
+  static bool get anyCreated => _anyCreated;
+  static bool _anyCreated = false;
 
   /// Reports for every statement with issues seen so far, in order.
   List<QueryReport> get reports => List.unmodifiable(_reports);
@@ -396,7 +439,7 @@ class QueryDoctor extends QueryInterceptor {
     final callSite = _callSiteToCheck(executor, sql, trace);
     return callSite == null
         ? null
-        : _check(executor, sql, args, callSite.value);
+        : _check(executor, sql, args, callSite.value, stream: callSite.stream);
   }
 
   /// The call site of [sql] when it should be checked now, or null when not:
@@ -406,7 +449,7 @@ class QueryDoctor extends QueryInterceptor {
   /// [trace] is taken synchronously by the caller: under Chain.capture (as
   /// in flutter_test) it becomes the whole async chain; elsewhere it is the
   /// plain VM trace.
-  ({String? value})? _callSiteToCheck(
+  ({String? value, bool stream})? _callSiteToCheck(
     QueryExecutor executor,
     String sql,
     StackTrace trace,
@@ -419,15 +462,52 @@ class QueryDoctor extends QueryInterceptor {
     }
     final fromApp = _seen[sql];
     if (fromApp == true) return null;
-    final callSite = _callSite(
-      Chain.forTrace(trace),
+    final chain = Chain.forTrace(trace);
+    var callSite = _callSite(
+      chain,
       options.callSitePackage,
       options.skipFrames,
     );
+    final created = Zone.current[streamTraceKey];
+    final stream = _fromStreamStore(chain, options.skipFrames);
+    if (stream) {
+      // drift's stream store ran it: use where the stream was created.
+      callSite = created is StackTrace
+          ? _callSite(
+              Chain.forTrace(created),
+              options.callSitePackage,
+              options.skipFrames,
+            )
+          : _streamSites[sql];
+    }
+    if (stream && callSite != null) _streamSites[sql] = callSite;
     final app = !QueryReport.isTestCall(callSite);
     if (fromApp == false && !app) return null;
     _seen[sql] = app;
-    return (value: callSite);
+    return (value: callSite, stream: stream);
+  }
+
+  /// Whether drift's stream store ran the statement: a `watch()` query,
+  /// fetched when listened to and again after table changes.
+  ///
+  /// The store's frame must come before any app frame. A query that a
+  /// stream's listener runs has the listener's frame first, and is not itself
+  /// a stream query. App frames after the store's, which async stack chains
+  /// add, show what last changed a table, not where the stream came from.
+  static bool _fromStreamStore(Chain chain, List<String> skipFrames) {
+    for (final trace in chain.traces) {
+      for (final f in trace.frames) {
+        if (f.isCore || skipFrames.any((s) => f.location.contains(s))) {
+          continue;
+        }
+        if (f.package == 'drift' &&
+            f.library.endsWith('src/runtime/executor/stream_queries.dart')) {
+          return true;
+        }
+        if (!_skipPackages.contains(f.package)) return false;
+      }
+    }
+    return false;
   }
 
   /// Calls [callback], sending an error it throws to the zone instead of
@@ -444,8 +524,9 @@ class QueryDoctor extends QueryInterceptor {
     QueryExecutor executor,
     String sql,
     List<Object?> args,
-    String? callSite,
-  ) async {
+    String? callSite, {
+    bool stream = false,
+  }) async {
     final List<PlanRow> plan;
     try {
       plan = [
@@ -475,6 +556,7 @@ class QueryDoctor extends QueryInterceptor {
       issues: issues,
       callSite: callSite,
       tables: analyzer.tablesRead(plan, sql: sql).toList()..sort(),
+      isStream: stream,
     );
     if (issues.isNotEmpty) {
       _reports.add(report);

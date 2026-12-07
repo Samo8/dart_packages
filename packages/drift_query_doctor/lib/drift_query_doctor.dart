@@ -8,4 +8,5 @@ export 'src/plan_analyzer.dart';
 export 'src/query_doctor.dart';
 export 'src/query_doctor_report.dart';
 export 'src/schema_map.dart';
+export 'src/stream_trace.dart' show TracedStream;
 export 'src/index_suggestion.dart';

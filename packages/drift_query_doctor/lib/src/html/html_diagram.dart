@@ -24,6 +24,7 @@ String renderHtml({
   final unjoined = layout.unjoined.toSet();
   final data = <String, Object?>{
     'title': title ?? (report == null ? 'Schema' : 'Query doctor report'),
+    'streamLabel': QueryReport.streamLabel,
     'mode': report == null ? 'schema' : 'report',
     'metrics': {
       'headerHeight': SchemaLayout.headerHeight,
@@ -115,6 +116,7 @@ List<Map<String, Object?>> _statements(QueryDoctorReport counted) {
       'tables': {...r.tables, for (final i in r.issues) ?r.tableOf(i)}.toList()
         ..sort(),
       'callSite': r.callSite,
+      'stream': r.isStream,
       'file': short,
       'test': r.isTestCallSite,
       'write': r.isWrite,

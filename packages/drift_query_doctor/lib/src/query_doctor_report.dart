@@ -268,6 +268,14 @@ class QueryDoctorReport {
   String toHtml({String? title}) =>
       renderHtml(schema: schema, links: links, report: this, title: title);
 
+  /// Where [r] ran, for the Markdown page: ` at `call site``, with
+  /// `(stream)` for a traced stream query, or the stream label.
+  static String _at(QueryReport r) {
+    final site = r.callSite;
+    if (site != null) return ' at `$site`${r.isStream ? ' (stream)' : ''}';
+    return r.isStream ? ': ${QueryReport.streamLabel}' : '';
+  }
+
   /// A Markdown page: summary, schema diagram, new issues by table,
   /// suggested indexes and, with a [baseline], the known issues.
   String toMarkdown() {
@@ -344,9 +352,7 @@ class QueryDoctorReport {
       final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
       out
         ..writeln()
-        ..writeln(
-          '- **$kinds**${r.callSite == null ? '' : ' at `${r.callSite}`'}',
-        )
+        ..writeln('- **$kinds**${_at(r)}')
         ..writeln()
         ..writeln('  ```sql')
         ..writeln('  ${r.sql}')
@@ -420,10 +426,7 @@ class QueryDoctorReport {
         ..writeln();
       for (final r in tests) {
         final kinds = {for (final i in r.issues) i.kind.name}.join(', ');
-        out.writeln(
-          '- $kinds: `${r.sql}`'
-          '${r.callSite == null ? '' : ' at `${r.callSite}`'}',
-        );
+        out.writeln('- $kinds: `${r.sql}`${_at(r)}');
       }
     }
     return out.toString();
