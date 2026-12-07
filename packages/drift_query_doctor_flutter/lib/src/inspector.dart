@@ -1,0 +1,105 @@
+import 'package:drift/drift.dart';
+import 'package:drift_query_doctor/drift_query_doctor.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+import 'recorder.dart';
+import 'store.dart';
+
+/// The in-app viewer's state: the [store] that the database feeds and the
+/// screens read, and how to read the schema.
+///
+/// Most apps use [instance], the default that
+/// [QueryDoctorInspectorExecutor.withQueryDoctorInspector] and the UI
+/// share, so nothing has to be passed between them.
+class QueryDoctorInspector {
+  /// An inspector with its own [store].
+  QueryDoctorInspector({InspectorStore? store, this.onShare})
+    : store = store ?? InspectorStore() {
+    this.store.onClear = () => _doctor?.reset();
+  }
+
+  /// The default inspector.
+  static final instance = QueryDoctorInspector();
+
+  /// Statements and runs seen so far.
+  final InspectorStore store;
+
+  /// Called by the export menu with a file name, such as
+  /// `query_doctor.md`, and its text. Without it, exports go to the
+  /// clipboard. Connect it to a share sheet, e.g. `share_plus`.
+  void Function(String fileName, String text)? onShare;
+
+  static const _ownFrames = 'package:drift_query_doctor_flutter/';
+
+  QueryDoctor? _doctor;
+  QueryExecutor? _executor;
+
+  /// Whether a database is attached.
+  bool get isAttached => _executor != null;
+
+  /// Wraps [executor] with a doctor that reports to [store], and a recorder
+  /// that times every run. The last database attached is the one whose
+  /// schema [readSchema] reads.
+  ///
+  /// [options] are kept: their `onIssue` and `onQuery` still run, and
+  /// issues are still printed when no `onIssue` is set.
+  QueryExecutor attach(
+    QueryExecutor executor, [
+    QueryDoctorOptions options = const QueryDoctorOptions(),
+  ]) {
+    final userOnQuery = options.onQuery;
+    final doctor = QueryDoctor(
+      options.copyWith(
+        // The recorder's frames sit between the app and the doctor.
+        skipFrames: [...options.skipFrames, _ownFrames],
+        onQuery: (report) {
+          store.addReport(report);
+          userOnQuery?.call(report);
+        },
+      ),
+    );
+    final checked = executor.interceptWith(doctor);
+    _doctor = doctor;
+    _executor = checked;
+    return checked.interceptWith(RunRecorder(store));
+  }
+
+  /// Reads the attached database's schema: tables, columns, indexes and
+  /// foreign keys. Empty when no database is attached. Its statements are
+  /// neither checked nor recorded.
+  Future<SchemaMap> readSchema() async {
+    final executor = _executor;
+    if (executor == null) return const SchemaMap([]);
+    return QueryDoctor.unchecked(() => SchemaMap.readWith(executor.runSelect));
+  }
+}
+
+/// Attaches the in-app viewer to an executor.
+extension QueryDoctorInspectorExecutor on QueryExecutor {
+  /// Like `withQueryDoctor()`, and also feeds [QueryDoctorInspector]: the
+  /// [inspector] given, or [QueryDoctorInspector.instance]. Returns this
+  /// executor unchanged when asserts are off (release and profile builds).
+  ///
+  /// ```dart
+  /// MyDatabase(NativeDatabase.memory().withQueryDoctorInspector());
+  /// ```
+  QueryExecutor withQueryDoctorInspector([
+    QueryDoctorOptions options = const QueryDoctorOptions(),
+    QueryDoctorInspector? inspector,
+  ]) => attachInspector(
+    this,
+    options,
+    inspector ?? QueryDoctorInspector.instance,
+    enabled: queryDoctorEnabled,
+  );
+}
+
+/// What [QueryDoctorInspectorExecutor.withQueryDoctorInspector] does, with
+/// [enabled] passed in so tests can check the release path.
+@visibleForTesting
+QueryExecutor attachInspector(
+  QueryExecutor executor,
+  QueryDoctorOptions options,
+  QueryDoctorInspector inspector, {
+  required bool enabled,
+}) => enabled ? inspector.attach(executor, options) : executor;

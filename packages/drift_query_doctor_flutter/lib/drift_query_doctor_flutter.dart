@@ -6,4 +6,5 @@ library;
 export 'package:drift_query_doctor/drift_query_doctor.dart'
     show QueryDoctorOptions, queryDoctorEnabled;
 
+export 'src/inspector.dart' hide attachInspector;
 export 'src/store.dart';
