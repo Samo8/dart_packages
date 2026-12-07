@@ -71,15 +71,31 @@ Navigator.of(context).push(
 
 ## What you see
 
-- **Statements**: each distinct statement once, those with issues first, with issue kinds, tables, run count and slowest run. Filter by issue kind, table, or app vs. test code, and search SQL, tables and call sites. "Issues only" is on by default; turn it off to see clean statements and `INSERT`s too.
+- **Statements**: each distinct statement once. A row leads with the code that ran it, e.g. `RecipesDao.byTitle` in `recipes_dao.dart:12`, then the first line of SQL, issue kinds, tables, the run count and the typical time (`typ 3 ms`, the median of runs after the first). Rows without a call site lead with the SQL.
+  - Sort by **Impact** (the default: open issues first, then runs × typical time), **Newest** or **Most runs**.
+  - Filter by issue kind, table, or app vs. test code, and search SQL, tables and call sites. App code is shown by default, like the CLI, which counts test call sites apart; "App and test" is one tap away. "Issues only" is on by default; turn it off to see clean and accepted statements and `INSERT`s too.
 - **Runs**: the last 500 runs, newest first, with time, row count, duration and errors.
 - **Tables**: every table in the schema, with how many statements have issues on it, and which ones no statement read ("not checked") or only wrote to ("only written").
-- **Statement detail**: the SQL, the plan tree with the problem rows marked, the call site, what each issue means, suggested indexes, and timings. Copy any of them.
+- **Statement detail**: the SQL, the plan tree with the problem rows marked, the call site, what each issue means, suggested indexes, and timings: typical, first run and max. The first run also pays for the doctor's `EXPLAIN QUERY PLAN`, so it is labelled "includes plan check". Copy any of them, or accept the statement's issues.
 - **Table detail**: columns (primary key, boolean, foreign keys), indexes, tables that reference it, the statements that use it, and its suggested indexes.
+
+## Accept known issues
+
+Some scans are fine, e.g. on a table that stays small. Tap **Accept** on a statement: its issues leave "Issues only" and the badge, and the reports list them as known instead of new. Accepted issues last for the session, also after "Clear".
+
+Export them with **Baseline (accepted issues)**. It writes the same file as `drift_query_doctor report --update-baseline`, so the CLI's `--baseline` reads it in CI, and the app can load it back:
+
+```dart
+QueryDoctorInspector.instance.loadBaseline(
+  await rootBundle.loadString('query_doctor_baseline.json'),
+);
+```
+
+Or set `QueryDoctorInspector.instance.baseline` to a `Baseline` from `package:drift_query_doctor`. Flutter's widgets library also has a `Baseline`, so hide one of them: `import 'package:flutter/material.dart' hide Baseline;`.
 
 ## Export and share
 
-The export button gives the full report as Markdown, JSON or the HTML diagram page that the `drift_query_doctor` CLI writes. The share button on a statement gives that statement as Markdown. All of them are plain text that a developer or an AI agent can read.
+The export button gives the full report as Markdown, JSON or the HTML diagram page that the `drift_query_doctor` CLI writes, or the accepted issues as a baseline file. The share button on a statement gives that statement as Markdown. All of them are plain text that a developer or an AI agent can read.
 
 By default they go to the clipboard, so the package needs no plugins. To use a share sheet instead, connect `onShare`, e.g. to [share_plus](https://pub.dev/packages/share_plus) in your app:
 
@@ -88,14 +104,20 @@ import 'dart:convert';
 
 import 'package:share_plus/share_plus.dart';
 
-QueryDoctorInspector.instance.onShare = (fileName, text) =>
+void share(String fileName, String text, {Rect? origin}) =>
     SharePlus.instance.share(
       ShareParams(
         files: [XFile.fromData(utf8.encode(text), mimeType: 'text/plain')],
         fileNameOverrides: [fileName],
+        // iPad share sheets need an anchor: the button that was tapped.
+        sharePositionOrigin: origin,
       ),
     );
+
+QueryDoctorInspector.instance.onShare = share;
 ```
+
+A function that also takes `{Rect? origin}` gets the share button's rectangle. A plain `(fileName, text)` function works too.
 
 Open the HTML file in a desktop browser: it works offline from `file://`.
 
@@ -130,7 +152,7 @@ Then `withQueryDoctorInspector`, `builder` and `show` work as in debug. The insp
 
 - Everything is kept in memory: up to 500 runs and 1000 distinct statements. "Clear" forgets them and makes the doctor check every statement again.
 - With several databases, all feed the same inspector; the Tables tab shows the schema of the one attached last. Pass your own `QueryDoctorInspector` to `withQueryDoctorInspector` and `QueryDoctorOverlay` to keep them apart.
-- Run times include the doctor's own `EXPLAIN QUERY PLAN` on a statement's first run, so the first run of each statement is a little slower than the rest.
+- A statement's first run includes the doctor's own `EXPLAIN QUERY PLAN`, so the list shows the median of the later runs, and the detail labels the first run.
 - Plans depend on the data. A fresh database with a few rows can plan differently from a device with real data; see the [drift_query_doctor README](https://pub.dev/packages/drift_query_doctor).
 
 ## Example

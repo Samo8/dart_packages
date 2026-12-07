@@ -1,12 +1,20 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_query_doctor/drift_query_doctor.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
-import 'package:flutter/widgets.dart';
+// Flutter's Baseline widget would clash with drift_query_doctor's.
+import 'package:flutter/widgets.dart' hide Baseline;
 
 import 'recorder.dart';
 import 'store.dart';
 import 'ui/overlay.dart';
 import 'ui/query_doctor_screen.dart';
+
+/// An `onShare` that also takes the rectangle of the button that was
+/// tapped; see [QueryDoctorInspector.onShare].
+typedef ShareWithOrigin =
+    void Function(String fileName, String text, {Rect? origin});
 
 /// The in-app viewer's state: the [store] that the database feeds and the
 /// screens read, and how to read the schema.
@@ -20,6 +28,35 @@ class QueryDoctorInspector {
     : store = store ?? InspectorStore() {
     this.store.onClear = () => _doctor?.reset();
   }
+
+  /// Issues accepted for this session, or loaded from a baseline file;
+  /// see [InspectorStore.baseline].
+  ///
+  /// To load a file the CLI or the export menu wrote, see [loadBaseline].
+  Baseline get baseline => store.baseline;
+  set baseline(Baseline value) => store.baseline = value;
+
+  /// Sets [baseline] from the text of a baseline file, as written by the
+  /// export menu or `drift_query_doctor report --update-baseline`:
+  ///
+  /// ```dart
+  /// QueryDoctorInspector.instance.loadBaseline(
+  ///   await rootBundle.loadString('query_doctor_baseline.json'),
+  /// );
+  /// ```
+  ///
+  /// Throws a [FormatException] for text that is not a baseline.
+  void loadBaseline(String json) {
+    final decoded = jsonDecode(json);
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('A baseline is a JSON object');
+    }
+    baseline = Baseline.fromJson(decoded);
+  }
+
+  /// [baseline] as the text of a baseline file, for `--baseline`.
+  String baselineJson() =>
+      '${const JsonEncoder.withIndent('  ').convert(baseline.toJson())}\n';
 
   /// The default inspector.
   static final instance = QueryDoctorInspector();
@@ -80,9 +117,13 @@ class QueryDoctorInspector {
   /// Statements and runs seen so far.
   final InspectorStore store;
 
-  /// Called by the export menu with a file name, such as
-  /// `query_doctor.md`, and its text. Without it, exports go to the
-  /// clipboard. Connect it to a share sheet, e.g. `share_plus`.
+  /// Called by the export menu and a statement's share button with a file
+  /// name, such as `query_doctor.md`, and its text. Without it, exports go
+  /// to the clipboard. Connect it to a share sheet, e.g. `share_plus`.
+  ///
+  /// A function that also takes `{Rect? origin}` ([ShareWithOrigin]) gets
+  /// the button's rectangle, for `sharePositionOrigin`: iPad share sheets
+  /// need one. A two-argument function works as before.
   void Function(String fileName, String text)? onShare;
 
   static const _ownFrames = 'package:drift_query_doctor_flutter/';

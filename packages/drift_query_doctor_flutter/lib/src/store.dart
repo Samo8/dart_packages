@@ -69,7 +69,13 @@ class StatementEntry {
     this.totalTime = Duration.zero,
     this.maxTime = Duration.zero,
     this.errors = 0,
+    this.firstTime,
+    this.laterTimes = const [],
+    this.maxIsFirst = false,
   });
+
+  /// How many later run times [laterTimes] keeps.
+  static const keptTimes = 100;
 
   /// The statement as drift sent it, with `?` placeholders.
   final String sql;
@@ -91,6 +97,32 @@ class StatementEntry {
   /// How many of its runs failed.
   final int errors;
 
+  /// The time of its first run. That run also paid for the doctor's
+  /// `EXPLAIN QUERY PLAN`, so it is usually slower than the rest.
+  final Duration? firstTime;
+
+  /// The times of the runs after the first, oldest first: the last
+  /// [keptTimes] of them.
+  final List<Duration> laterTimes;
+
+  /// Whether [maxTime] is the first run's, which includes the plan check.
+  final bool maxIsFirst;
+
+  /// The median time of the runs after the first: what a run typically
+  /// costs. Null until the statement ran twice.
+  Duration? get typicalTime {
+    if (laterTimes.isEmpty) return null;
+    final sorted = [...laterTimes]..sort();
+    final mid = sorted.length ~/ 2;
+    return sorted.length.isOdd
+        ? sorted[mid]
+        : (sorted[mid - 1] + sorted[mid]) ~/ 2;
+  }
+
+  /// Runs × [typicalTime] (or the first run's time before a second run):
+  /// how much time the statement costs the app.
+  Duration get impact => (typicalTime ?? firstTime ?? Duration.zero) * runs;
+
   /// When it last ran or was reported.
   final DateTime lastSeen;
 
@@ -106,14 +138,29 @@ class StatementEntry {
 
   StatementEntry _withRun(QueryRun run) {
     final end = run.startedAt.add(run.duration);
+    final first = runs == 0;
+    final later = first
+        ? laterTimes
+        : [
+            ...laterTimes.skip(
+              laterTimes.length >= keptTimes
+                  ? laterTimes.length - keptTimes + 1
+                  : 0,
+            ),
+            run.duration,
+          ];
+    final newMax = first || run.duration > maxTime;
     return StatementEntry(
       sql: sql,
       report: report,
       runs: runs + 1,
       totalTime: totalTime + run.duration,
-      maxTime: run.duration > maxTime ? run.duration : maxTime,
+      maxTime: newMax ? run.duration : maxTime,
       errors: errors + (run.error == null ? 0 : 1),
       lastSeen: end.isAfter(lastSeen) ? end : lastSeen,
+      firstTime: first ? run.duration : firstTime,
+      laterTimes: later,
+      maxIsFirst: newMax ? first : maxIsFirst,
     );
   }
 
@@ -126,6 +173,9 @@ class StatementEntry {
         maxTime: maxTime,
         errors: errors,
         lastSeen: now.isAfter(lastSeen) ? now : lastSeen,
+        firstTime: firstTime,
+        laterTimes: laterTimes,
+        maxIsFirst: maxIsFirst,
       );
 }
 
@@ -186,8 +236,51 @@ class InspectorStore {
   List<QueryRun> get runs => _runs.toList().reversed.toList();
 
   /// How many statements app code ran that have issues: the badge count.
-  int get issueCount =>
-      _statements.values.where((e) => e.hasIssues && !e.isTest).length;
+  int get issueCount => _statements.values
+      .where((e) => e.hasIssues && !e.isTest && !isAccepted(e))
+      .length;
+
+  /// Issues accepted for this session, or loaded from a baseline file that
+  /// the CLI's `--baseline` also reads. Accepted statements are hidden from
+  /// "Issues only", left out of the badge and reported as known.
+  /// [clear] keeps them.
+  Baseline get baseline => _baseline;
+  set baseline(Baseline value) {
+    _baseline = value;
+    _changed();
+  }
+
+  Baseline _baseline = const Baseline({});
+
+  /// Whether every issue of [entry] is in [baseline]. False without
+  /// issues.
+  bool isAccepted(StatementEntry entry) {
+    final report = entry.report;
+    return report != null &&
+        report.issues.isNotEmpty &&
+        report.issues.every((i) => _baseline.accepts(report.sql, i));
+  }
+
+  /// Adds the issues of statement [sql] to [baseline].
+  void accept(String sql) {
+    final report = _statements[sql]?.report;
+    if (report == null || report.issues.isEmpty) return;
+    baseline = Baseline({
+      ..._baseline.entries,
+      ...Baseline.fromReports([report]).entries,
+    });
+  }
+
+  /// Removes the issues of statement [sql] from [baseline].
+  void unaccept(String sql) {
+    final report = _statements[sql]?.report;
+    if (report == null) return;
+    final drop = Baseline.fromReports([report]).entries;
+    baseline = Baseline({
+      for (final e in _baseline.entries)
+        if (!drop.contains(e)) e,
+    });
+  }
 
   /// Records one run of a statement.
   void addRun(QueryRun run) {
@@ -220,7 +313,8 @@ class InspectorStore {
   }
 
   /// A report on the recorded statements, for the table views and export.
-  /// Test call sites are listed apart unless [includeTests].
+  /// Test call sites are listed apart unless [includeTests]; accepted
+  /// issues ([baseline]) are known, not new.
   QueryDoctorReport report({
     SchemaMap schema = const SchemaMap([]),
     bool includeTests = false,
@@ -230,6 +324,8 @@ class InspectorStore {
     reports: [for (final e in statements) ?e.report],
     includeTests: includeTests,
     allowTables: allowTables,
+    // Accepted issues are known; with none, every issue is new.
+    baseline: _baseline.entries.isEmpty ? null : _baseline,
   );
 
   /// Forgets every statement and run, and calls [onClear].

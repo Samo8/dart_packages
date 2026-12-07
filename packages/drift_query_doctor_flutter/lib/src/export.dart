@@ -18,7 +18,11 @@ enum ExportFormat {
 
   /// `query_doctor.html`: the self-contained diagram page; open it in a
   /// browser.
-  html('query_doctor.html', 'HTML diagram');
+  html('query_doctor.html', 'HTML diagram'),
+
+  /// `query_doctor_baseline.json`: the accepted issues, in the format the
+  /// CLI's `--baseline` reads.
+  baseline('query_doctor_baseline.json', 'Baseline (accepted issues)');
 
   const ExportFormat(this.fileName, this.label);
 
@@ -48,6 +52,7 @@ Future<String> exportReport(
       '  ',
     ).convert(report.toJson()),
     ExportFormat.html => report.toHtml(title: 'Query doctor'),
+    ExportFormat.baseline => inspector.baselineJson(),
   };
 }
 
@@ -104,11 +109,15 @@ String statementMarkdown(
     out.writeln('```');
   }
   if (entry.runs > 0) {
+    final typical = entry.typicalTime;
     out
       ..writeln()
       ..writeln(
-        '${entry.runs} runs, average ${formatMs(entry.averageTime)}, '
-        'max ${formatMs(entry.maxTime)}'
+        '${entry.runs} run${entry.runs == 1 ? '' : 's'}'
+        '${typical == null ? '' : ', typical ${formatMs(typical)}'}'
+        ', first ${formatMs(entry.firstTime ?? Duration.zero)} '
+        '(includes plan check)'
+        ', max ${formatMs(entry.maxTime)}'
         '${entry.errors > 0 ? ', ${entry.errors} failed' : ''}.',
       );
   }

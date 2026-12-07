@@ -15,17 +15,28 @@ Future<void> copyText(BuildContext context, String text, String what) async {
     ..showSnackBar(SnackBar(content: Text('Copied $what')));
 }
 
+/// The global rectangle of the widget at [context], e.g. the share button
+/// a share sheet anchors to on an iPad. Null when it is not laid out.
+Rect? rectOf(BuildContext? context) {
+  final box = context?.findRenderObject();
+  if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
 /// Hands [text] to [QueryDoctorInspector.onShare] as [fileName] when set,
-/// else copies it.
+/// with [origin] when it takes one, else copies it.
 Future<void> shareOrCopy(
   BuildContext context,
   QueryDoctorInspector inspector,
   String fileName,
   String text,
-  String what,
-) async {
+  String what, {
+  Rect? origin,
+}) async {
   final share = inspector.onShare;
-  if (share != null) {
+  if (share is ShareWithOrigin) {
+    share(fileName, text, origin: origin);
+  } else if (share != null) {
     share(fileName, text);
   } else {
     await copyText(context, text, what);

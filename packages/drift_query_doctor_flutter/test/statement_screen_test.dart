@@ -52,7 +52,19 @@ void main() {
     expect(find.text('Full scan on recipes'), findsOneWidget);
     // A sort names no table; the statement reads only recipes.
     expect(find.text('Sort without index on recipes'), findsOneWidget);
-    expect(find.textContaining('2 runs · average 8.0 ms'), findsOneWidget);
+    expect(find.text('2 runs'), findsOneWidget);
+    expect(
+      find.text('Typical (median after the first): 8.0 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('First run: 8.0 ms (includes plan check)'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Max: 8.0 ms (first run, includes plan check)'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('highlights the plan rows with issues', (tester) async {
@@ -104,5 +116,34 @@ void main() {
     inspector.store.clear();
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.text('This statement was cleared.'), findsOneWidget);
+  });
+
+  testWidgets('max after the first run has no plan-check label', (
+    tester,
+  ) async {
+    seed();
+    runs(inspector.store, _sql, ms: 20);
+    await show(tester, _sql);
+    expect(find.text('Max: 20 ms'), findsOneWidget);
+  });
+
+  testWidgets('Accept marks the statement known; Unaccept undoes it', (
+    tester,
+  ) async {
+    seed();
+    await show(tester, _sql);
+    expect(inspector.store.issueCount, 1);
+
+    await tester.tap(find.byTooltip('Accept'));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('accepted'), findsOneWidget);
+    expect(inspector.store.issueCount, 0);
+    expect(inspector.report().knownReports.map((r) => r.sql), [_sql]);
+    expect(inspector.report().newReports, isEmpty);
+
+    await tester.tap(find.byTooltip('Unaccept'));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('accepted'), findsNothing);
+    expect(inspector.store.issueCount, 1);
   });
 }

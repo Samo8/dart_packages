@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:drift_query_doctor/drift_query_doctor.dart';
 import 'package:drift_query_doctor_flutter/drift_query_doctor_flutter.dart';
 import 'package:drift_query_doctor_flutter/src/ui/statement_screen.dart';
-import 'package:flutter/material.dart'; // ignore: deprecated_member_use
+import 'package:flutter/material.dart' // ignore: deprecated_member_use
+    hide Baseline;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/clipboard.dart';
@@ -99,7 +101,10 @@ void main() {
     expect(md, contains('```sql\n$_scan\n```'));
     expect(md, contains('SCAN recipes'));
     expect(md, contains('CREATE INDEX recipes_title ON recipes (title);'));
-    expect(md, contains('2 runs, average 5.0 ms'));
+    expect(
+      md,
+      contains('2 runs, typical 5.0 ms, first 5.0 ms (includes plan check)'),
+    );
   });
 
   test('statementMarkdown marks test code and unchecked statements', () {
@@ -111,5 +116,34 @@ void main() {
       statementMarkdown(store['PRAGMA user_version']!),
       startsWith('## Not checked'),
     );
+  });
+
+  test('the baseline export is what the CLI reads, and loads back', () async {
+    seed();
+    inspector.store.accept(_scan);
+    final text = await exportReport(inspector, ExportFormat.baseline);
+    final baseline = Baseline.fromJson(
+      jsonDecode(text) as Map<String, Object?>,
+    );
+    expect(baseline.entries.single.sql, _scan);
+    expect(baseline.entries.single.kind, IssueKind.fullScan);
+
+    final other = FakeInspector(recipeSchema)..loadBaseline(text);
+    other.store.addReport(report(_scan, issues: [scan('recipes')]));
+    expect(other.store.isAccepted(other.store[_scan]!), isTrue);
+    expect(() => other.loadBaseline('[]'), throwsFormatException);
+  });
+
+  testWidgets('onShare with an origin gets the button rectangle', (
+    tester,
+  ) async {
+    seed();
+    Rect? shared;
+    void share(String name, String text, {Rect? origin}) => shared = origin;
+    inspector.onShare = share;
+    await exportVia(tester, ExportFormat.json);
+    expect(shared, isNotNull);
+    final button = tester.getRect(find.byTooltip('Export'));
+    expect(shared!.center, button.center);
   });
 }

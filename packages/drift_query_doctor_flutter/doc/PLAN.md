@@ -92,3 +92,13 @@ Until 0.0.2 is published, the Flutter package resolves the core through the work
 2. ~~Installing from git or a path: documented. `drift_query_doctor` 0.0.2 is on pub.dev, so no override is needed; an app's own `drift_query_doctor: ^0.0.1` conflicts and must become `^0.0.2`.~~ Done.
 3. ~~Argument values are never stored; failed runs keep the error's type, code and first line with quoted text replaced (`lib/src/errors.dart`).~~ Done.
 4. ~~`QueryDoctorInspector.enableOutsideDebug()`, off by default. Only that method creates the object that attaches outside debug, so builds that never call it still leave the inspector out (checked on iOS release builds both ways).~~ Done.
+
+## After a second trial
+
+1. ~~Typical time (median after the first run) in the list; first run labelled "includes plan check" in the detail.~~ Done.
+2. ~~Rows lead with the call site's member and file, then the SQL.~~ Done.
+3. ~~Accept issues for the session; export and load a baseline the CLI reads.~~ Done. Flutter's `Baseline` widget clashes with the core's, so `loadBaseline(String)` avoids naming the type.
+4. ~~Sort: impact (default), newest, most runs.~~ Done.
+5. ~~Source filter defaults to app code.~~ Done.
+6. ~~`onShare` may take `{Rect? origin}`; two-argument functions still work, since a function with an extra optional named parameter is a subtype.~~ Done.
+

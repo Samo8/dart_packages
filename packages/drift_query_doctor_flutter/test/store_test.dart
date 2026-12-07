@@ -210,4 +210,87 @@ void main() {
       expect(done, isTrue);
     });
   });
+
+  group('timings', () {
+    test('typical is the median after the first run', () {
+      const sql = 'SELECT * FROM recipes';
+      store.addRun(_run(sql, ms: 200)); // pays for the plan check
+      expect(store[sql]!.typicalTime, isNull);
+      expect(store[sql]!.firstTime, const Duration(milliseconds: 200));
+      expect(store[sql]!.maxIsFirst, isTrue);
+
+      for (final ms in [3, 9, 4]) {
+        store.addRun(_run(sql, ms: ms));
+      }
+      final e = store[sql]!;
+      expect(e.typicalTime, const Duration(milliseconds: 4));
+      expect(e.maxTime, const Duration(milliseconds: 200));
+      expect(e.maxIsFirst, isTrue);
+      expect(e.impact, const Duration(milliseconds: 16));
+
+      store.addRun(_run(sql, ms: 5));
+      expect(store[sql]!.typicalTime, const Duration(microseconds: 4500));
+
+      store.addRun(_run(sql, ms: 500));
+      expect(store[sql]!.maxIsFirst, isFalse);
+    });
+
+    test('keeps the last keptTimes later runs', () {
+      const sql = 'SELECT * FROM steps';
+      store.addRun(_run(sql, ms: 1));
+      for (var i = 0; i < StatementEntry.keptTimes + 20; i++) {
+        store.addRun(_run(sql, ms: i < 20 ? 100 : 2));
+      }
+      final e = store[sql]!;
+      expect(e.laterTimes, hasLength(StatementEntry.keptTimes));
+      expect(e.typicalTime, const Duration(milliseconds: 2));
+      expect(e.runs, StatementEntry.keptTimes + 21);
+    });
+
+    test('a report keeps the timings', () {
+      const sql = 'SELECT * FROM photos';
+      store
+        ..addRun(_run(sql, ms: 50))
+        ..addRun(_run(sql, ms: 2))
+        ..addReport(_report(sql));
+      expect(store[sql]!.typicalTime, const Duration(milliseconds: 2));
+      expect(store[sql]!.firstTime, const Duration(milliseconds: 50));
+    });
+  });
+
+  group('accepting issues', () {
+    const sql = 'SELECT * FROM recipes';
+
+    test('hides them from the badge and makes them known', () {
+      store.addReport(_report(sql, issue: true));
+      expect(store.issueCount, 1);
+      store.accept(sql);
+      expect(store.isAccepted(store[sql]!), isTrue);
+      expect(store.issueCount, 0);
+      expect(store.report().knownReports.single.sql, sql);
+      expect(store.report().newReports, isEmpty);
+
+      store.unaccept(sql);
+      expect(store.isAccepted(store[sql]!), isFalse);
+      expect(store.issueCount, 1);
+    });
+
+    test('a clean statement is never accepted', () {
+      store
+        ..addReport(_report(sql))
+        ..accept(sql);
+      expect(store.isAccepted(store[sql]!), isFalse);
+      expect(store.baseline.entries, isEmpty);
+    });
+
+    test('clear keeps the baseline', () {
+      store
+        ..addReport(_report(sql, issue: true))
+        ..accept(sql)
+        ..clear();
+      expect(store.baseline.entries, hasLength(1));
+      store.addReport(_report(sql, issue: true));
+      expect(store.isAccepted(store[sql]!), isTrue);
+    });
+  });
 }

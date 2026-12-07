@@ -10,4 +10,9 @@ First release.
 - `QueryDoctorInspector.show(context)` and `QueryDoctorScreen`: open the inspector from your own developer menu, without the floating button.
 - Argument values are never stored. A failed run keeps only its error's type, sqlite result code and first message line, with quoted text replaced by `'…'`.
 - `QueryDoctorInspector.enableOutsideDebug()`: opt in to the inspector in profile and release builds meant for developers. Off by default; builds that never call it leave the inspector out.
+- Statement rows lead with the call site's member and file, then the SQL, and show the typical time: the median of runs after the first, which also pays for the plan check. The detail shows typical, first-run and max times, with the first run labelled "includes plan check".
+- Sort by impact (the default: open issues first, then runs × typical time), newest or most runs.
+- The source filter defaults to app code, like the CLI's app-first counting.
+- Accept a statement's issues: hidden from "Issues only" and the badge, and known in reports. Export them as a baseline file that the CLI's `--baseline` reads, and load one with `loadBaseline` or `baseline =`.
+- `onShare` may take `{Rect? origin}`, the share button's rectangle, for `sharePositionOrigin` on iPad. Two-argument functions still work.
 - Needs `drift_query_doctor` 0.0.2 or later (on pub.dev). Works from pub, git or a path without `dependency_overrides`.

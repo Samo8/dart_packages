@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../export.dart';
 import '../inspector.dart';
+import '../store.dart';
 import 'format.dart';
 import 'widgets.dart';
 
@@ -56,25 +57,42 @@ class _StatementScreenState extends State<StatementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final entry = widget.inspector.store[widget.sql];
+    final store = widget.inspector.store;
+    final entry = store[widget.sql];
+    final accepted = entry != null && store.isAccepted(entry);
     final report = entry?.report;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Statement'),
         actions: [
+          if (entry != null && entry.hasIssues)
+            accepted
+                ? IconButton(
+                    tooltip: 'Unaccept',
+                    icon: const Icon(Icons.undo),
+                    onPressed: () => store.unaccept(widget.sql),
+                  )
+                : IconButton(
+                    tooltip: 'Accept',
+                    icon: const Icon(Icons.done_all),
+                    onPressed: () => store.accept(widget.sql),
+                  ),
           if (entry != null)
-            IconButton(
-              tooltip: 'Share as Markdown',
-              icon: const Icon(Icons.ios_share),
-              onPressed: () => shareOrCopy(
-                context,
-                widget.inspector,
-                'query_doctor_statement.md',
-                statementMarkdown(
-                  entry,
-                  report == null ? const [] : _suggestionsFor(report),
+            Builder(
+              builder: (button) => IconButton(
+                tooltip: 'Share as Markdown',
+                icon: const Icon(Icons.ios_share),
+                onPressed: () => shareOrCopy(
+                  context,
+                  widget.inspector,
+                  'query_doctor_statement.md',
+                  statementMarkdown(
+                    entry,
+                    report == null ? const [] : _suggestionsFor(report),
+                  ),
+                  'statement',
+                  origin: rectOf(button),
                 ),
-                'statement',
               ),
             ),
         ],
@@ -89,7 +107,8 @@ class _StatementScreenState extends State<StatementScreen> {
                 spacing: 6,
                 children: [
                   for (final k in {for (final i in report.issues) i.kind})
-                    Tag(kindLabel(k), error: true),
+                    Tag(kindLabel(k), error: !accepted),
+                  if (accepted) const Tag('accepted'),
                   if (report.isTestCallSite) const Tag('test'),
                 ],
               ),
@@ -137,15 +156,7 @@ class _StatementScreenState extends State<StatementScreen> {
             ..._suggestions(report),
           ],
           if (entry != null && entry.runs > 0)
-            Section(
-              title: 'Runs',
-              child: Text(
-                '${entry.runs} runs · average ${formatMs(entry.averageTime)}'
-                ' · max ${formatMs(entry.maxTime)}'
-                ' · total ${formatMs(entry.totalTime)}'
-                '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
-              ),
-            ),
+            Section(title: 'Runs', child: _Timings(entry)),
         ],
       ),
     );
@@ -267,6 +278,36 @@ class _SuggestionRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _Timings extends StatelessWidget {
+  const _Timings(this.entry);
+
+  final StatementEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = entry.firstTime;
+    final typical = entry.typicalTime;
+    const check = 'includes plan check';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${entry.runs} run${entry.runs == 1 ? '' : 's'}'
+          '${entry.errors > 0 ? ', ${entry.errors} failed' : ''}',
+        ),
+        if (typical != null)
+          Text('Typical (median after the first): ${formatMs(typical)}'),
+        if (first != null) Text('First run: ${formatMs(first)} ($check)'),
+        Text(
+          'Max: ${formatMs(entry.maxTime)}'
+          '${entry.maxIsFirst ? ' (first run, $check)' : ''}',
+        ),
+        Text('Total: ${formatMs(entry.totalTime)}'),
+      ],
     );
   }
 }

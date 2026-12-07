@@ -1,3 +1,4 @@
+import 'package:drift_query_doctor/drift_query_doctor.dart';
 import 'package:drift_query_doctor_flutter/drift_query_doctor_flutter.dart';
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter_test/flutter_test.dart';
@@ -49,10 +50,10 @@ void main() {
     await show(tester);
     expect(find.text(_scan), findsOneWidget);
     expect(find.text(_sort), findsOneWidget);
-    expect(find.text(_test), findsOneWidget);
+    // App code first: test call sites are one tap away.
+    expect(find.text(_test), findsNothing);
     expect(find.text(_clean), findsNothing);
-    expect(find.text('3× · max 12 ms'), findsOneWidget);
-    expect(find.text('test'), findsOneWidget);
+    expect(find.text('3× · typ 12 ms'), findsOneWidget);
   });
 
   testWidgets('issues only can be turned off', (tester) async {
@@ -72,16 +73,19 @@ void main() {
 
   testWidgets('filters by source', (tester) async {
     await show(tester);
+    await tester.ensureVisible(find.byKey(const Key('query_doctor_source')));
     await tester.tap(find.byKey(const Key('query_doctor_source')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('App code').last);
+    await tester.tap(find.text('App and test').last);
     await tester.pumpAndSettle();
-    expect(find.text(_test), findsNothing);
+    expect(find.text(_test), findsOneWidget);
+    expect(find.text('test'), findsOneWidget);
     expect(find.text(_scan), findsOneWidget);
   });
 
   testWidgets('filters by table', (tester) async {
     await show(tester);
+    await tester.ensureVisible(find.byKey(const Key('query_doctor_table')));
     await tester.tap(find.byKey(const Key('query_doctor_table')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('steps').last);
@@ -137,5 +141,58 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.text(_scan), findsNothing);
     expect(find.textContaining('No statements yet'), findsOneWidget);
+  });
+
+  testWidgets('rows lead with the call site, then the SQL', (tester) async {
+    await show(tester);
+    expect(find.text('RecipesDao.byTitle'), findsNWidgets(2));
+    expect(find.text('recipes_dao.dart:12'), findsNWidgets(2));
+    final member = tester.getTopLeft(find.text('RecipesDao.byTitle').first);
+    final sql = tester.getTopLeft(find.text(_scan));
+    expect(member.dy, lessThan(sql.dy));
+  });
+
+  testWidgets('rows without a call site show the SQL', (tester) async {
+    await show(tester);
+    inspector.store.addReport(
+      QueryReport(
+        sql: 'SELECT * FROM units',
+        plan: const [PlanRow(id: 2, parent: 0, detail: 'SCAN units')],
+        issues: [scan('units')],
+        tables: const ['units'],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1));
+    final tile = tester.widget<ListTile>(
+      find.ancestor(
+        of: find.text('SELECT * FROM units'),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect((tile.title! as Text).data, 'SELECT * FROM units');
+  });
+
+  testWidgets('a single run shows its first time', (tester) async {
+    await show(tester);
+    runs(inspector.store, _sort, ms: 30);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('1× · first 30 ms'), findsOneWidget);
+  });
+
+  testWidgets('sorts by most runs', (tester) async {
+    await show(tester);
+    runs(inspector.store, _sort, n: 9);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.ensureVisible(find.byKey(const Key('query_doctor_sort')));
+    await tester.tap(find.byKey(const Key('query_doctor_sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Most runs').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Sort: Most runs'), findsOneWidget);
+    final sqls = [
+      for (final t in tester.widgetList<Text>(find.byType(Text)))
+        if (t.data == _scan || t.data == _sort) t.data,
+    ];
+    expect(sqls, [_sort, _scan]);
   });
 }

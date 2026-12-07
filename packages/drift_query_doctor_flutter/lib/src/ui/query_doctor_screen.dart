@@ -59,10 +59,19 @@ class _QueryDoctorScreenState extends State<QueryDoctorScreen> {
     super.dispose();
   }
 
+  final _exportKey = GlobalKey();
+
   Future<void> _export(ExportFormat format) async {
     final text = await exportReport(_inspector, format);
     if (!mounted) return;
-    await shareOrCopy(context, _inspector, format.fileName, text, format.label);
+    await shareOrCopy(
+      context,
+      _inspector,
+      format.fileName,
+      text,
+      format.label,
+      origin: rectOf(_exportKey.currentContext),
+    );
   }
 
   void _open(String sql) => openStatement(context, _inspector, sql);
@@ -75,6 +84,7 @@ class _QueryDoctorScreenState extends State<QueryDoctorScreen> {
         title: const Text('Query doctor'),
         actions: [
           PopupMenuButton<ExportFormat>(
+            key: _exportKey,
             tooltip: 'Export',
             icon: const Icon(Icons.ios_share),
             onSelected: _export,
@@ -101,6 +111,7 @@ class _QueryDoctorScreenState extends State<QueryDoctorScreen> {
         children: [
           _StatementsTab(
             entries: _store.statements,
+            isAccepted: _store.isAccepted,
             filter: _filter,
             onFilter: (f) => setState(() => _filter = f),
             onOpen: _open,
@@ -116,19 +127,21 @@ class _QueryDoctorScreenState extends State<QueryDoctorScreen> {
 class _StatementsTab extends StatelessWidget {
   const _StatementsTab({
     required this.entries,
+    required this.isAccepted,
     required this.filter,
     required this.onFilter,
     required this.onOpen,
   });
 
   final List<StatementEntry> entries;
+  final bool Function(StatementEntry entry) isAccepted;
   final StatementFilter filter;
   final ValueChanged<StatementFilter> onFilter;
   final ValueChanged<String> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final shown = filter.apply(entries);
+    final shown = filter.apply(entries, isAccepted);
     final tables = {for (final e in entries) ...tablesOf(e)}.toList()..sort();
     return Column(
       children: [
@@ -183,6 +196,13 @@ class _StatementsTab extends StatelessWidget {
                 },
                 onSelected: (s) => onFilter(filter.copyWith(source: s)),
               ),
+              _Menu<StatementSort>(
+                key: const Key('query_doctor_sort'),
+                label: 'Sort: ${_sortLabels[filter.sort]}',
+                active: false,
+                items: _sortLabels,
+                onSelected: (s) => onFilter(filter.copyWith(sort: s)),
+              ),
               _Menu<String>(
                 key: const Key('query_doctor_table'),
                 label: filter.table ?? 'All tables',
@@ -210,6 +230,7 @@ class _StatementsTab extends StatelessWidget {
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, i) => _StatementTile(
                     entry: shown[i],
+                    accepted: isAccepted(shown[i]),
                     onTap: () => onOpen(shown[i].sql),
                   ),
                 ),
@@ -218,6 +239,12 @@ class _StatementsTab extends StatelessWidget {
     );
   }
 }
+
+const _sortLabels = {
+  StatementSort.impact: 'Impact',
+  StatementSort.newest: 'Newest',
+  StatementSort.mostRuns: 'Most runs',
+};
 
 class _Menu<T> extends StatelessWidget {
   const _Menu({
@@ -251,42 +278,67 @@ class _Menu<T> extends StatelessWidget {
 }
 
 class _StatementTile extends StatelessWidget {
-  const _StatementTile({required this.entry, required this.onTap});
+  const _StatementTile({
+    required this.entry,
+    required this.accepted,
+    required this.onTap,
+  });
 
   final StatementEntry entry;
+  final bool accepted;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final report = entry.report;
-    final kinds = {for (final i in report?.issues ?? const []) i.kind};
+    final kinds = <IssueKind>{
+      for (final i in report?.issues ?? const <QueryIssue>[]) i.kind,
+    };
     final tables = tablesOf(entry).toList()..sort();
+    final site = splitCallSite(report?.callSite);
+    final open = entry.hasIssues && !accepted;
+    final sql = Text(
+      oneLine(entry.sql),
+      maxLines: site == null ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: monospace,
+    );
     return ListTile(
       onTap: onTap,
       leading: Icon(
-        entry.hasIssues
-            ? Icons.warning_amber_rounded
-            : Icons.check_circle_outline,
-        color: entry.hasIssues ? theme.colorScheme.error : null,
+        open ? Icons.warning_amber_rounded : Icons.check_circle_outline,
+        color: open ? theme.colorScheme.error : null,
       ),
-      title: Text(
-        oneLine(entry.sql),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: monospace,
-      ),
-      subtitle: Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      // The code that ran it leads; the SQL follows.
+      title: site == null
+          ? sql
+          : Text(
+              site.member,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final k in kinds) Tag(kindLabel(k), error: true),
-          if (entry.isTest) const Tag('test'),
-          if (tables.isNotEmpty) Text(tables.join(', ')),
-          Text(
-            '${entry.runs}× · max ${formatMs(entry.maxTime)}'
-            '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
+          if (site != null) ...[Text(site.file), sql],
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final k in kinds) Tag(kindLabel(k), error: !accepted),
+              if (accepted) const Tag('accepted'),
+              if (entry.isTest) const Tag('test'),
+              if (tables.isNotEmpty) Text(tables.join(', ')),
+              if (entry.runs > 0)
+                Text(
+                  '${entry.runs}× · ${typicalLabel(entry)}'
+                  '${entry.errors > 0 ? ' · ${entry.errors} failed' : ''}',
+                ),
+            ],
           ),
         ],
       ),

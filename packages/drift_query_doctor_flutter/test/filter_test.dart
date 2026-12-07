@@ -45,15 +45,19 @@ void main() {
   });
 
   List<String> sqls(StatementFilter f) => [
-    for (final e in f.apply(store.statements)) e.sql,
+    for (final e in f.apply(store.statements, store.isAccepted)) e.sql,
   ];
 
-  test('by default, every statement with issues', () {
-    expect(sqls(const StatementFilter()), hasLength(3));
+  test('by default, app statements with issues', () {
+    expect(sqls(const StatementFilter()), hasLength(2));
+    expect(sqls(const StatementFilter(source: SourceFilter.all)), hasLength(3));
   });
 
   test('issuesOnly off shows clean and unchecked statements too', () {
-    expect(sqls(const StatementFilter(issuesOnly: false)), hasLength(5));
+    expect(
+      sqls(const StatementFilter(issuesOnly: false, source: SourceFilter.all)),
+      hasLength(5),
+    );
   });
 
   test('by kind', () {
@@ -85,17 +89,98 @@ void main() {
     expect(sqls(const StatementFilter(search: 'ORDER by')), [
       'SELECT * FROM steps ORDER BY body',
     ]);
-    expect(sqls(const StatementFilter(search: 'REVIEWS')), [
+    const all = SourceFilter.all;
+    expect(sqls(const StatementFilter(search: 'REVIEWS', source: all)), [
       'SELECT * FROM reviews',
     ]);
-    expect(sqls(const StatementFilter(search: 'recipes_dao_test')), [
-      'SELECT * FROM reviews',
-    ]);
+    expect(
+      sqls(const StatementFilter(search: 'recipes_dao_test', source: all)),
+      ['SELECT * FROM reviews'],
+    );
   });
 
   test('copyWith can drop the table', () {
     const f = StatementFilter(table: 'steps');
     expect(f.copyWith(clearTable: true).table, isNull);
     expect(f.copyWith(search: 'x').table, 'steps');
+  });
+
+  test('accepted statements leave "Issues only" but not the full list', () {
+    const sql = 'SELECT * FROM recipes WHERE title = ?';
+    store.accept(sql);
+    expect(sqls(const StatementFilter()), [
+      'SELECT * FROM steps ORDER BY body',
+    ]);
+    expect(
+      const StatementFilter().accepts(store[sql]!, store.isAccepted),
+      isFalse,
+    );
+    expect(
+      const StatementFilter(
+        issuesOnly: false,
+      ).apply(store.statements, store.isAccepted).map((e) => e.sql),
+      contains(sql),
+    );
+  });
+
+  group('sort', () {
+    // recipes: 4 runs at 10 ms after a slow first; steps: 20 runs at 1 ms;
+    // photos: clean, 50 runs at 5 ms.
+    setUp(() {
+      store = InspectorStore(throttle: Duration.zero, now: () => t0)
+        ..addReport(report('SELECT * FROM recipes', issues: [scan('recipes')]))
+        ..addReport(
+          report('SELECT * FROM steps', tables: ['steps'], issues: [sort]),
+        )
+        ..addReport(report('SELECT * FROM photos', tables: ['photos']));
+      runs(store, 'SELECT * FROM recipes', ms: 300);
+      runs(store, 'SELECT * FROM recipes', n: 4, ms: 10);
+      runs(store, 'SELECT * FROM steps', n: 20, ms: 1);
+      runs(store, 'SELECT * FROM photos', n: 50, ms: 5);
+      // Seen last.
+      store.addRun(
+        QueryRun(
+          sql: 'SELECT * FROM steps',
+          kind: RunKind.select,
+          startedAt: t0.add(const Duration(hours: 1)),
+          duration: const Duration(milliseconds: 1),
+        ),
+      );
+    });
+
+    List<String> sorted(StatementSort sort) => [
+      for (final e in StatementFilter(
+        issuesOnly: false,
+        sort: sort,
+      ).apply(store.statements, store.isAccepted))
+        e.sql,
+    ];
+
+    test('impact: open issues first, then runs × typical time', () {
+      // recipes 5 × 10 ms = 50 ms beats steps 21 × 1 ms; photos is clean.
+      expect(sorted(StatementSort.impact), [
+        'SELECT * FROM recipes',
+        'SELECT * FROM steps',
+        'SELECT * FROM photos',
+      ]);
+    });
+
+    test('impact puts accepted statements with the clean ones', () {
+      store.accept('SELECT * FROM recipes');
+      expect(sorted(StatementSort.impact).first, 'SELECT * FROM steps');
+    });
+
+    test('newest and most runs', () {
+      expect(sorted(StatementSort.newest).first, 'SELECT * FROM steps');
+      expect(sorted(StatementSort.mostRuns), [
+        'SELECT * FROM photos',
+        'SELECT * FROM steps',
+        'SELECT * FROM recipes',
+      ]);
+    });
+
+    test('impact is the default', () {
+      expect(const StatementFilter().sort, StatementSort.impact);
+    });
   });
 }
