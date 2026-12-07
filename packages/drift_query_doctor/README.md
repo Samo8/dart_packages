@@ -47,7 +47,7 @@ Checking queries needs your code to run, because drift builds its SQL at runtime
 
 ```yaml
 dev_dependencies:
-  drift_query_doctor: ^0.0.1
+  drift_query_doctor: ^0.0.2
 ```
 
 ## By hand
@@ -338,7 +338,8 @@ dart run drift_query_doctor explain <db-file> <sql|-> [options]
 | Name | What it is |
 |---|---|
 | `withQueryDoctor()` | Extension on drift's `QueryExecutor`: attach the doctor; does nothing in release |
-| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `skipFrames`, `onIssue`, `onQuery` (every statement, clean ones and `INSERT`s too) |
+| `queryDoctorEnabled` | Whether the doctor runs: true with asserts on, false in release and profile builds |
+| `QueryDoctor`, `QueryDoctorOptions` | The interceptor and its options: `checks`, `allowTables`, `checkWrites`, `callSitePackage`, `skipFrames`, `onIssue`, `onQuery` (every statement, clean ones and `INSERT`s too), and `copyWith` |
 | `expectNoFullScans()` | Run a block and throw `QueryDoctorFailure` on issues |
 | `QueryReportCollector` | Records reports from every test isolate (`package:drift_query_doctor/collector.dart`, `dart:io` only); `recordAll` keeps clean statements |
 | `QueryReport`, `QueryIssue`, `IssueKind` | One statement's issues, plan and call site |

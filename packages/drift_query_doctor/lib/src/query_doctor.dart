@@ -63,6 +63,26 @@ class QueryDoctorOptions {
   /// nothing to explain), with the table they write; see
   /// [QueryReport.isWrite].
   final void Function(QueryReport report)? onQuery;
+
+  /// A copy with the given fields replaced. A callback cannot be reset to
+  /// null this way; build new options for that.
+  QueryDoctorOptions copyWith({
+    Set<IssueKind>? checks,
+    Set<String>? allowTables,
+    bool? checkWrites,
+    String? callSitePackage,
+    List<String>? skipFrames,
+    void Function(QueryReport report)? onIssue,
+    void Function(QueryReport report)? onQuery,
+  }) => QueryDoctorOptions(
+    checks: checks ?? this.checks,
+    allowTables: allowTables ?? this.allowTables,
+    checkWrites: checkWrites ?? this.checkWrites,
+    callSitePackage: callSitePackage ?? this.callSitePackage,
+    skipFrames: skipFrames ?? this.skipFrames,
+    onIssue: onIssue ?? this.onIssue,
+    onQuery: onQuery ?? this.onQuery,
+  );
 }
 
 /// The issues found in one SQL statement, with its plan and call site.
@@ -538,9 +558,11 @@ class _FilteredAnalyzer extends PlanAnalyzer {
   ];
 }
 
-/// Whether asserts are on: true in debug builds and `dart test`, false in
-/// release and profile builds.
-bool get _assertsEnabled {
+/// Whether the doctor runs: true when asserts are on, as in debug builds and
+/// `dart test`, and false in release and profile builds, where
+/// [QueryDoctorExecutor.withQueryDoctor] returns the executor unchanged.
+/// Packages built on the doctor use it to follow the same rule.
+bool get queryDoctorEnabled {
   var enabled = false;
   assert(enabled = true);
   return enabled;
@@ -556,5 +578,5 @@ extension QueryDoctorExecutor on QueryExecutor {
   /// ```
   QueryExecutor withQueryDoctor([
     QueryDoctorOptions options = const QueryDoctorOptions(),
-  ]) => _assertsEnabled ? interceptWith(QueryDoctor(options)) : this;
+  ]) => queryDoctorEnabled ? interceptWith(QueryDoctor(options)) : this;
 }

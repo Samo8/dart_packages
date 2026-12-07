@@ -1,3 +1,8 @@
+## 0.0.2
+
+- `QueryDoctorOptions.copyWith`, so a package or app can add its own callbacks to existing options.
+- `queryDoctorEnabled`: whether the doctor runs (asserts on). `withQueryDoctor()` uses it, and packages built on the doctor can follow the same rule.
+
 ## 0.0.1
 
 First release.

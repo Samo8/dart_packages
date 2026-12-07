@@ -1,6 +1,6 @@
 name: drift_query_doctor
 description: Finds slow drift queries (full scans, sorts without an index) in tests, CI and debug builds, and maps the schema as Mermaid, JSON and an offline HTML page.
-version: 0.0.1
+version: 0.0.2
 repository: https://github.com/Samo8/dart_packages/tree/main/packages/drift_query_doctor
 issue_tracker: https://github.com/Samo8/dart_packages/issues
 topics:
